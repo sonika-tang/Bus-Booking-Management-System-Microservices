@@ -1,0 +1,53 @@
+// Grafana Alloy: collects the logs of every container in the "bus-booking" Compose
+// project and sends them to Loki.
+//
+// Labels in Loki (keep them few, so queries stay fast):
+//   service_name  the Compose service, e.g. "booking-service", "gateway"
+//   level         info | warn | error (read from our JSON log lines)
+// Everything else (requestId, path, status...) stays in the log line. Query it with
+// `| json`, for example:  {service_name=~".+"} | json | requestId="<id>"
+
+discovery.docker "compose" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=bus-booking"]
+  }
+}
+
+discovery.relabel "compose" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service_name"
+  }
+}
+
+loki.source.docker "compose" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.compose.targets
+  relabel_rules = discovery.relabel.compose.rules
+  forward_to    = [loki.process.json.receiver]
+}
+
+// Our services and the gateway log one JSON object per line. Promote "level" to a label.
+// Lines that aren't JSON (e.g. MySQL) pass through unchanged.
+loki.process "json" {
+  forward_to = [loki.write.loki.receiver]
+
+  stage.json {
+    expressions = { level = "" }
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

@@ -1,0 +1,35 @@
+# Lint: runs ESLint on all services and scripts (rules in the root eslint.config.js).
+
+name: Lint
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: ESLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Root tools only: --ignore-scripts skips installing the services and the Git hooks.
+      - name: Install lint tools
+        run: npm ci --ignore-scripts
+
+      - name: Run ESLint
+        run: npm run lint

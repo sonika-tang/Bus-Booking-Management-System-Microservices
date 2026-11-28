@@ -1,0 +1,3 @@
+-- payment_db tables. Owner: Member 4 (Kem Veysean).
+-- Runs once, when the database volume is empty. Conventions: ../README.md
+-- Never store bank credentials or the Bakong API token in the database.

@@ -1,0 +1,277 @@
+# Bus Booking Management System: the whole stack on one machine (laptop or cloud VM).
+
+# Only the gateway (and Grafana, with the monitoring profile) is published to the host.
+# Database ownership is enforced by the network: each database sits on a private
+# network that only its own service joins, so no service can reach another's database.
+
+name: bus-booking
+
+# ---------- shared settings ----------
+
+x-mysql: &mysql
+  image: mysql:8.4
+  restart: unless-stopped
+  # Small memory settings: four MySQL servers must fit on one laptop / one VM.
+  command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF"]
+  healthcheck:
+    # 127.0.0.1 (TCP) only answers once first-time initialisation has finished.
+    test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 30s
+
+x-service-env: &service-env
+  NODE_ENV: production
+  DB_PORT: 3306
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+  INTERNAL_API_KEY: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+x-service-healthcheck: &service-healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 15s
+
+services:
+  # ---------- gateway ----------
+
+  gateway:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_PORT:-8080}:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - identity-service
+      - schedule-service
+      - booking-service
+      - payment-service
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      <<: *service-healthcheck
+    networks: [backend]
+
+  # ---------- business services ----------
+
+  identity-service:
+    build: ./services/identity-service
+    image: ${IMAGE_NAMESPACE:-local}/bus-booking-identity:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      PORT: 3001
+      DB_HOST: identity-db
+      DB_NAME: identity_db
+      DB_USER: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env}
+      DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/health"]
+      <<: *service-healthcheck
+    networks: [backend, identity-data]
+
+  schedule-service:
+    build: ./services/schedule-service
+    image: ${IMAGE_NAMESPACE:-local}/bus-booking-schedule:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      PORT: 3002
+      DB_HOST: schedule-db
+      DB_NAME: schedule_db
+      DB_USER: ${SCHEDULE_DB_USER:?Set SCHEDULE_DB_USER in .env}
+      DB_PASSWORD: ${SCHEDULE_DB_PASSWORD:?Set SCHEDULE_DB_PASSWORD in .env}
+      CURRENCY: ${CURRENCY:-KHR}
+    depends_on:
+      schedule-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3002/health"]
+      <<: *service-healthcheck
+    networks: [backend, schedule-data]
+
+  booking-service:
+    build: ./services/booking-service
+    image: ${IMAGE_NAMESPACE:-local}/bus-booking-booking:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      PORT: 3003
+      DB_HOST: booking-db
+      DB_NAME: booking_db
+      DB_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
+      DB_PASSWORD: ${BOOKING_DB_PASSWORD:?Set BOOKING_DB_PASSWORD in .env}
+      IDENTITY_SERVICE_URL: http://identity-service:3001
+      SCHEDULE_SERVICE_URL: http://schedule-service:3002
+      SEAT_HOLD_MINUTES: ${SEAT_HOLD_MINUTES:-5}
+      MAX_SEATS_PER_BOOKING: ${MAX_SEATS_PER_BOOKING:-5}
+      CANCEL_CUTOFF_HOURS: ${CANCEL_CUTOFF_HOURS:-2}
+      CURRENCY: ${CURRENCY:-KHR}
+    # Only its own database. Identity and Schedule may be down: calls to them answer 503.
+    depends_on:
+      booking-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3003/health"]
+      <<: *service-healthcheck
+    networks: [backend, booking-data]
+
+  payment-service:
+    build: ./services/payment-service
+    image: ${IMAGE_NAMESPACE:-local}/bus-booking-payment:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    environment:
+      <<: *service-env
+      PORT: 3004
+      DB_HOST: payment-db
+      DB_NAME: payment_db
+      DB_USER: ${PAYMENT_DB_USER:?Set PAYMENT_DB_USER in .env}
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
+      BOOKING_SERVICE_URL: http://booking-service:3003
+      CURRENCY: ${CURRENCY:-KHR}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      BAKONG_API_URL: ${BAKONG_API_URL:-}
+      BAKONG_API_TOKEN: ${BAKONG_API_TOKEN:-}
+      BAKONG_ACCOUNT_ID: ${BAKONG_ACCOUNT_ID:-}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3004/health"]
+      <<: *service-healthcheck
+    networks: [backend, payment-data]
+
+  # ---------- databases (one per service) ----------
+
+  identity-db:
+    <<: *mysql
+    environment:
+      MYSQL_DATABASE: identity_db
+      MYSQL_USER: ${IDENTITY_DB_USER}
+      MYSQL_PASSWORD: ${IDENTITY_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - identity-db-data:/var/lib/mysql
+      - ./services/identity-service/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [identity-data]
+
+  schedule-db:
+    <<: *mysql
+    environment:
+      MYSQL_DATABASE: schedule_db
+      MYSQL_USER: ${SCHEDULE_DB_USER}
+      MYSQL_PASSWORD: ${SCHEDULE_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - schedule-db-data:/var/lib/mysql
+      - ./services/schedule-service/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [schedule-data]
+
+  booking-db:
+    <<: *mysql
+    environment:
+      MYSQL_DATABASE: booking_db
+      MYSQL_USER: ${BOOKING_DB_USER}
+      MYSQL_PASSWORD: ${BOOKING_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - booking-db-data:/var/lib/mysql
+      - ./services/booking-service/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [booking-data]
+
+  payment-db:
+    <<: *mysql
+    environment:
+      MYSQL_DATABASE: payment_db
+      MYSQL_USER: ${PAYMENT_DB_USER}
+      MYSQL_PASSWORD: ${PAYMENT_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - payment-db-data:/var/lib/mysql
+      - ./services/payment-service/db/init:/docker-entrypoint-initdb.d:ro
+    networks: [payment-data]
+
+  # ---------- monitoring (only with --profile monitoring) ----------
+
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [backend]
+
+  loki:
+    image: grafana/loki:3.7.11
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    networks: [backend]
+
+  alloy:
+    image: grafana/alloy:v1.21.3
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Read-only access to Docker, to discover containers and read their logs.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on: [loki]
+    networks: [backend]
+
+  grafana:
+    image: grafana/grafana:12.4.16
+    profiles: [monitoring]
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus, loki]
+    networks: [backend]
+
+networks:
+  backend: # gateway, services and monitoring
+  identity-data: # identity-service + identity-db only
+  schedule-data: # schedule-service + schedule-db only
+  booking-data: # booking-service + booking-db only
+  payment-data: # payment-service + payment-db only
+
+volumes:
+  identity-db-data:
+  schedule-db-data:
+  booking-db-data:
+  payment-db-data:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:

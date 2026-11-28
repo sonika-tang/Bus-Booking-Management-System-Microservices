@@ -1,0 +1,24 @@
+# Git hooks (https://lefthook.dev), installed by `npm install` in the repo root.
+# CI runs the same checks. Skip a hook only in an emergency: git commit --no-verify
+
+# Before each commit: format, then lint, the staged .js files. Fixes are added to the commit.
+pre-commit:
+  jobs:
+    - name: prettier
+      glob: "*.js"
+      run: npx --no-install prettier --write {staged_files}
+      stage_fixed: true
+
+    - name: eslint
+      glob: "*.js"
+      run: npx --no-install eslint --fix {staged_files}
+      stage_fixed: true
+
+# Before each push: the shared-file check and every service's unit tests (no database needed).
+pre-push:
+  jobs:
+    - name: shared files
+      run: bash scripts/check-shared-files.sh
+
+    - name: unit tests
+      run: npm test --silent

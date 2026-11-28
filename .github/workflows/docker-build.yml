@@ -1,0 +1,31 @@
+# Docker build: builds each service's image from its Dockerfile. Nothing is pushed:
+# publishing to the registry is a separate workflow (publish-images.yml, added by Member 5).
+
+name: Docker build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build image (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [identity, schedule, booking, payment]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build bus-booking-${{ matrix.service }}
+        run: docker build --tag bus-booking-${{ matrix.service }}:${{ github.sha }} services/${{ matrix.service }}-service

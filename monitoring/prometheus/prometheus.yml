@@ -1,0 +1,19 @@
+# Prometheus scrapes GET /metrics from each business service every 15 seconds.
+# Every service adds the label service="<name>" itself (prom-client default label).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: bus-booking-services
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - identity-service:3001
+          - schedule-service:3002
+          - booking-service:3003
+          - payment-service:3004
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

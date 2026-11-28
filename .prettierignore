@@ -1,0 +1,6 @@
+# Prettier formats JavaScript only. Docs, YAML, JSON and SQL keep their hand-made layout.
+*.md
+*.yml
+*.yaml
+*.json
+*.sql

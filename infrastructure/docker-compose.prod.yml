@@ -1,0 +1,44 @@
+# Production overrides for the cloud VM, used on top of the main file:
+#
+#   docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml --profile monitoring up -d --no-build
+#   (infrastructure/scripts/deploy.sh runs this for you)
+#
+# What is different from local:
+#   - images are pulled from the registry (IMAGE_NAMESPACE / IMAGE_TAG in .env), never built on the VM
+#   - Docker log files are rotated, so a long-running VM doesn't fill its disk
+# Everything else (networks, health checks, databases) is the same as local, on purpose.
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  gateway:
+    <<: *logging
+  identity-service:
+    <<: *logging
+  schedule-service:
+    <<: *logging
+  booking-service:
+    <<: *logging
+  payment-service:
+    <<: *logging
+  identity-db:
+    <<: *logging
+  schedule-db:
+    <<: *logging
+  booking-db:
+    <<: *logging
+  payment-db:
+    <<: *logging
+  prometheus:
+    <<: *logging
+  loki:
+    <<: *logging
+  alloy:
+    <<: *logging
+  grafana:
+    <<: *logging

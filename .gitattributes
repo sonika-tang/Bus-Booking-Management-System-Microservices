@@ -1,0 +1,2 @@
+# LF line endings in the repo and on every OS: Prettier expects LF, and bash scripts break with CRLF.
+* text=auto eol=lf

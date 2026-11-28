@@ -1,0 +1,30 @@
+# LOCAL DEVELOPMENT ONLY. Never use this file on the cloud VM.
+#
+# Publishes each service and database on 127.0.0.1 (your own machine only), so you can:
+#   - call /internal/* endpoints directly from Postman (the gateway blocks them)
+#   - look at your own database with a MySQL client (MySQL Workbench, DBeaver, ...)
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile monitoring up --build -d
+
+services:
+  identity-service:
+    ports: ["127.0.0.1:3001:3001"]
+  schedule-service:
+    ports: ["127.0.0.1:3002:3002"]
+  booking-service:
+    ports: ["127.0.0.1:3003:3003"]
+  payment-service:
+    ports: ["127.0.0.1:3004:3004"]
+
+  identity-db:
+    ports: ["127.0.0.1:3307:3306"]
+  schedule-db:
+    ports: ["127.0.0.1:3308:3306"]
+  booking-db:
+    ports: ["127.0.0.1:3309:3306"]
+  payment-db:
+    ports: ["127.0.0.1:3310:3306"]
+
+  prometheus:
+    ports: ["127.0.0.1:9090:9090"]

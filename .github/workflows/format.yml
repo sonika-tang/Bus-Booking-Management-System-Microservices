@@ -1,0 +1,35 @@
+# Format: checks JavaScript formatting with Prettier (.prettierrc.json). Fix locally: npm run format
+
+name: Format
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prettier:
+    name: Prettier format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Root tooling only: --ignore-scripts skips installing the services and the Git hooks.
+      - name: Install Prettier
+        run: npm ci --ignore-scripts
+
+      - name: Check formatting
+        run: npm run format:check

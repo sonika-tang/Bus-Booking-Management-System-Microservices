@@ -1,0 +1,27 @@
+# Shared files: checks the shared template files are identical in every service
+# (the list is in scripts/check-shared-files.sh).
+
+name: Shared files
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shared-files:
+    name: Shared template files identical
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare shared files across services
+        run: bash scripts/check-shared-files.sh

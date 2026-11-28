@@ -1,0 +1,3 @@
+-- booking_db tables. Owner: Member 3 (Keo Hengneitong).
+-- Runs once, when the database volume is empty. Conventions: ../README.md
+-- Required by the contract: seat_allocations has UNIQUE (trip_id, seat_number). It prevents double booking.

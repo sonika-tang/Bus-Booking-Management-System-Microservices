@@ -1,0 +1,3 @@
+-- schedule_db tables and seed data. Owner: Member 2 (Keo Sivmey).
+-- Runs once, when the database volume is empty. Conventions: ../README.md
+-- Seed trips with dates relative to NOW(), so the demo always has future trips.

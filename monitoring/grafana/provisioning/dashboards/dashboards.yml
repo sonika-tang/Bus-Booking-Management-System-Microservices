@@ -1,0 +1,12 @@
+# Grafana loads every dashboard JSON file in monitoring/grafana/dashboards/ at startup.
+# To change a dashboard: edit it in Grafana, then Share -> Export -> "Save to file",
+# replace the JSON file in the repo and commit it. Changes made only in the UI are lost.
+apiVersion: 1
+
+providers:
+  - name: bus-booking
+    folder: Bus Booking
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

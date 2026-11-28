@@ -1,0 +1,47 @@
+# Test: runs each service's unit tests (Jest + Supertest from the repo root). No database needed.
+
+name: Test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [identity-service, schedule-service, booking-service, payment-service]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            services/${{ matrix.service }}/package-lock.json
+
+      # Root tools only: --ignore-scripts skips installing the other services and the Git hooks.
+      - name: Install test tools
+        run: npm ci --ignore-scripts
+
+      - name: Install service dependencies
+        working-directory: services/${{ matrix.service }}
+        run: npm ci
+
+      - name: Run unit tests
+        working-directory: services/${{ matrix.service }}
+        run: npm test -- --ci

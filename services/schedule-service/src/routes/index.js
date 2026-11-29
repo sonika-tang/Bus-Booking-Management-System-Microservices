@@ -10,5 +10,7 @@ const router = Router();
 router.use(require('./trip.routes'));
 router.use(require('./location.routes'));
 router.use(require('./internal.routes'));
+router.use(require('./bus.routes'));
+router.use(require('./busRoute.routes'));
 
 module.exports = router;

@@ -26,4 +26,14 @@ function toIsoUtc(value) {
   return new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-module.exports = { isValidDate, phnomPenhDayRange, toIsoUtc };
+// Strict ISO 8601 with a timezone: '2026-12-05T01:00:00Z' or '2026-12-05T08:00:00+07:00'.
+// A time without a timezone is rejected, because the server can't know which zone it means.
+const ISO_DATETIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+function parseIsoDateTime(value) {
+  if (typeof value !== 'string' || !ISO_DATETIME_PATTERN.test(value)) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+module.exports = { isValidDate, phnomPenhDayRange, toIsoUtc, parseIsoDateTime };

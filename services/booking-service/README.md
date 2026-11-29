@@ -1,84 +1,94 @@
 # Booking & Ticket Service
 
-| | |
-|---|---|
-| **Owner** | Member 3, Keo Hengneitong |
-| **Port** | 3003 |
-| **Database** | `booking_db` |
-| **Contract** | [03_Booking_Service.md](../../docs/api-contract/03_Booking_Service.md) |
+Booking runs on port 3003 and uses `booking_db` to store bookings, seat history, and active allocations. This branch implements seat availability and booking creation for [issue #4](https://github.com/sonika-tang/Bus-Booking-Management-System-Microservices/issues/4). The [Booking contract](../../docs/api-contract/03_Booking_Service.md) describes the full service.
 
-**Owns:** bookings, booking references, seat holds and allocations, booking status, cancellations and history.
+## Issue #4 checklist
 
-**Doesn't own:** trips, fares or users. It reads them through APIs and stores copies (snapshots) taken at booking time.
+- [x] Booking, seat history and allocation tables with a unique trip/seat key
+- [x] Identity and Schedule clients with request-ID forwarding
+- [x] Public availability and passenger booking creation with five-minute holds
+- [x] Atomic rollback and HTTP 409 for duplicate keys and deadlocks
+- [x] Feature tests, real MySQL concurrency checks, and [Postman examples](postman/booking.postman_collection.json)
 
-**Calls:** Identity, Schedule. **Called by:** Payment.
+Booking history views, cancellation, the scheduled expiry job and Payment integration are tracked separately.
 
-## Folder structure
+## API
 
-```text
-booking-service/
-├── src/
-│   ├── config/        index.js (settings, service URLs, hold/cancel rules), env.js, db.js   provided
-│   ├── routes/        index.js                                     TODO: add booking and internal routes
-│   ├── controllers/   health.controller.js                         TODO: add your controllers
-│   ├── services/      business rules                               TODO: create
-│   ├── models/        SQL on booking_db                            TODO: create
-│   ├── clients/       calls to Identity and Schedule               TODO: create (on utils/httpClient.js)
-│   ├── jobs/          seat-hold expiry                             TODO: create index.js
-│   ├── middleware/    request ID, logging, auth, errors            shared
-│   ├── utils/         AppError, logger, metrics, httpClient        shared
-│   └── app.js, server.js                                           shared
-├── tests/             template.test.js (shared)                    TODO: add one test file per feature
-├── db/init/           001_init.sql                                 TODO: tables (unique key required)
-└── Dockerfile, package.json                                        provided
-```
+| Method and path | Access | Result |
+|---|---|---|
+| `GET /api/bookings/trips/:tripId/availability` | Public | `200` with `tripId`, `seatCapacity`, `availableSeats` and `unavailableSeats` |
+| `POST /api/bookings` | Passenger bearer token | `201 PENDING_PAYMENT` with the booking, passenger and trip snapshots, amount and hold deadline |
+
+Send a trip UUID and one to five unique seat numbers, for example `{ "tripId": "8d2e4b71-0c5a-4f3e-b6a9-1d7c3e5f9a20", "seatNumbers": [14, 15] }`. A seat must be within the trip's capacity. Booking multiplies Schedule's fare by the number of seats and reads the passenger ID from the token. Schedule supplies the trip via `GET /internal/trips/:tripId`. Identity supplies the passenger via `GET /internal/users/:userId`. Both calls forward `X-Request-Id` and use the shared internal key and three-second timeout.
+
+A missing trip returns `404 NOT_FOUND`. A cancelled or departed trip returns `409 TRIP_NOT_BOOKABLE` on creation. A dependency outage returns `503 DEPENDENCY_UNAVAILABLE`. Success and error bodies follow the [common contract](../../docs/api-contract/00_Common.md).
+
+## How seats are reserved
+
+The route passes input through the controller and service to the MySQL model. The model reclaims expired allocations for the requested seats, then inserts the booking, its seat history, and its allocations in one InnoDB transaction. Availability treats confirmed allocations and unexpired holds as taken. An expired hold becomes available immediately, and its allocation can be reclaimed by the next reservation while its original seat history is preserved.
+
+MySQL enforces `UNIQUE (trip_id, seat_number)` on `seat_allocations`. If two requests race, the database accepts only one allocation. An allocation conflict rolls back all changes for the failed request and returns `409 SEAT_CONFLICT` with the conflicting seats in `details.unavailableSeats`. A deadlock also rolls back and returns `409 SEAT_CONFLICT`. The list is empty when MySQL aborts the transaction before Booking identifies a conflicting seat, so the client can refresh availability and retry.
+
+`GET /metrics` exposes `bookings_created_total` with results `success`, `seat_conflict`, `trip_not_bookable` and `error` alongside the shared HTTP metrics.
 
 ## Run and test
 
-```bash
-npm test && npm run lint     # in this folder, after `npm install` at the repo root; no database needed
+From the repository root, with Node.js 22+:
 
-# from the repo root
-docker compose up --build -d booking-service
-docker compose logs -f booking-service
-curl http://localhost:8080/health/booking
+```powershell
+npm.cmd ci --ignore-scripts
+npm.cmd --prefix services/booking-service ci
+npm.cmd --prefix services/booking-service run lint
+npm.cmd --prefix services/booking-service test -- --runInBand
 ```
 
-## Tasks (P1 first)
+The Jest tests mock external dependencies. They cover validation, authentication, server-side pricing, request IDs, and the HTTP mapping for duplicate-key and deadlock errors.
 
-- [ ] `bookings`, `booking_seats` and `seat_allocations` tables, with **`UNIQUE (trip_id, seat_number)` on `seat_allocations`**
-- [ ] Clients for `GET /internal/users/:userId` (Identity) and `GET /internal/trips/:tripId` (Schedule) in `src/clients/`
-- [ ] `GET /api/bookings/trips/:tripId/availability`
-- [ ] `POST /api/bookings`: the 5 steps in the contract (validate → Schedule → Identity → transaction → total)
-- [ ] `GET /api/bookings`, `GET /api/bookings/:bookingId` (owner or admin), `PATCH .../cancel` (2-hour cut-off)
-- [ ] `GET /api/bookings/trips/:tripId` (admin)
-- [ ] `GET /internal/bookings/:bookingId` and `POST /internal/bookings/:bookingId/payment-result` (**idempotent**). **Payment needs both by Day 2.**
-- [ ] Seat-hold expiry job (`src/jobs/`)
-- [ ] Metrics `bookings_created_total` and `booking_status_changes_total` (see `monitoring/README.md`)
-- [ ] Tests and Postman requests (folder "03 Booking"), **including the 409 seat-conflict case**
+For the team stack, configure the root `.env` and run `docker compose up --build -d booking-service`. A fresh Booking database loads the migration automatically. Apply it in place for an existing Booking database:
 
-## Seat booking: the concurrency requirement
+```powershell
+docker compose exec -T booking-db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysql -u root booking_db < /docker-entrypoint-initdb.d/002_bookings.sql'
+```
 
-This is the most important rule in the project, and test scenario 6.
+## Verify concurrency with isolated MySQL
 
-- **The problem:** two passengers can press "book" for seat 14 at the same moment. Both availability checks say "free". If the code checks first and inserts later, both bookings succeed.
-- **The rule:** the **database** decides, not the code. One `seat_allocations` row per `(trip_id, seat_number)`, enforced by the unique key.
-- **Create booking runs as one transaction:**
-  1. Delete *expired* holds for the requested seats.
-  2. Insert the booking and one `seat_allocations` row per seat.
-  3. On a duplicate-key error (`ER_DUP_ENTRY`), **roll back** and answer `409 SEAT_CONFLICT` with `details.unavailableSeats`.
-- **Releasing seats:** cancel and expiry delete the allocation rows, so the seat can be booked again. The `bookings` and `booking_seats` tables keep the history.
-- **Confirming:** `payment-result` confirms the booking only if its allocation rows **still exist**; otherwise it answers `409 BOOKING_NOT_PAYABLE`. Confirming sets `hold_expires_at = NULL`.
-- **How to prove it:**
-  1. Fire two `POST /api/bookings` requests for the same seat at the same time against Docker Compose (Postman runner, or two terminals running `curl`).
-  2. Exactly one should get `201`, and the other `409`.
+Start a disposable MySQL 8.4 database from the repository root. Its data lives in a temporary filesystem, separate from the team volumes.
 
-## Notes
+```powershell
+$schema = (Resolve-Path services/booking-service/db/init).Path
+docker run --rm -d --name booking-issue4-mysql --tmpfs /var/lib/mysql -p 127.0.0.1:33309:3306 -e MYSQL_DATABASE=booking_integration -e MYSQL_USER=booking_test -e MYSQL_PASSWORD=booking-test-only -e MYSQL_ROOT_PASSWORD=booking-root-test-only --mount "type=bind,source=$schema,target=/docker-entrypoint-initdb.d,readonly" mysql:8.4
+docker logs -f booking-issue4-mysql
+```
 
-- Use `src/clients/` for every call to another service, and always pass `req.id`.
-- `totalAmount = fare × seats`, in whole riel, calculated on the server.
-- `payment-result` and `GET /internal/bookings/:bookingId` are a **contract with Member 4**. Agree any change first.
+When MySQL reports `ready for connections` on port 3306, stop following logs with Ctrl+C and run:
 
-## Done when
+```powershell
+node services/booking-service/tests/mysql-integration.js
+```
 
-All P1 endpoints match the contract, the concurrent-booking test gives one 201 and one 409, expired holds are released, the tests pass, the Postman folder is complete, and `/health/booking` returns 200 in Docker Compose.
+The script starts Booking and HTTP doubles for Identity and Schedule. It fires simultaneous requests for the same seat and checks for one `201`, one `409`, and one allocation. It also attempts `[14, 15]` when seat 14 is held, checks that the losing request leaves zero rows and that seat 15 remains free, and then verifies the database rejects a duplicate allocation made directly for a different booking. It also checks that expired allocations can be reclaimed and confirmed allocations stay unavailable.
+
+## Try the Postman requests
+
+Keep the isolated MySQL database running. Start the dependency doubles in a separate terminal from the repository root:
+
+```powershell
+node services/booking-service/tests/fixtures/dependencies.js
+```
+
+Copy the printed trip ID and passenger tokens. In another terminal from the root, start Booking:
+
+```powershell
+$env:DB_HOST = '127.0.0.1'
+$env:DB_PORT = '33309'
+$env:DB_NAME = 'booking_integration'
+$env:DB_USER = 'booking_test'
+$env:DB_PASSWORD = 'booking-test-only'
+$env:JWT_SECRET = 'booking-local-test-secret'
+$env:INTERNAL_API_KEY = 'booking-local-test-key'
+$env:IDENTITY_SERVICE_URL = 'http://127.0.0.1:33003'
+$env:SCHEDULE_SERVICE_URL = 'http://127.0.0.1:33003'
+npm.cmd --prefix services/booking-service start
+```
+
+Import the [Booking Postman collection](postman/booking.postman_collection.json). Set `tripId`, `passengerToken`, and `secondPassengerToken` from the fixture output. Keep `bookingBaseUrl` at `http://127.0.0.1:3003` and run the four requests in order while seats 14 and 15 are free. Allow the five-minute hold to expire before repeating the collection against the same fixture trip. When finished, stop Booking and the doubles with Ctrl+C, then stop the disposable database with `docker stop booking-issue4-mysql`.

@@ -1,8 +1,5 @@
-# db/
+# Booking database
 
-`init/*.sql` runs **once**, in file-name order, the first time this service's MySQL container starts with an empty volume.
+MySQL runs `init/*.sql` in filename order when it initializes a fresh database volume. Booking migrations use InnoDB, utf8mb4 and UTC timestamps. Foreign keys reference tables in Booking's database.
 
-- Only this service's tables. No foreign keys to another service's database.
-- After changing a file, reset your local data with `docker compose down -v`. This deletes **all** local databases.
-- For a later change, add a new numbered file (`002_add_index.sql`) instead of editing one others already ran.
-- The conventions are listed at the top of `init/001_init.sql`.
+Apply `002_bookings.sql` in place when using an existing volume. The [Booking run guide](../README.md#run-and-test) includes the command.

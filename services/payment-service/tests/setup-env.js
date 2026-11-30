@@ -10,4 +10,11 @@ Object.assign(process.env, {
   JWT_SECRET: 'test-jwt-secret',
   INTERNAL_API_KEY: 'test-internal-key',
   BOOKING_SERVICE_URL: 'http://booking-service:3003',
+  CURRENCY: 'KHR',
+  PAYMENT_PROVIDER: 'mock',
+  BAKONG_API_URL: 'https://bakong.test',
+  BAKONG_API_TOKEN: 'test-bakong-token',
+  BAKONG_ACCOUNT_ID: 'test_account@test',
+  BAKONG_MERCHANT_NAME: 'Test Bus Company',
+  BAKONG_MERCHANT_CITY: 'Phnom Penh',
 });

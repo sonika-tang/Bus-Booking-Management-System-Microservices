@@ -4,16 +4,18 @@ const { randomInt, randomUUID } = require('node:crypto');
 const config = require('../config');
 const identity = require('../clients/identity.client');
 const schedule = require('../clients/schedule.client');
+const { ROLES } = require('../middleware/auth');
 const model = require('../models/booking.model');
 const AppError = require('../utils/AppError');
 const logger = require('../utils/logger');
-const { bookingsCreated } = require('../utils/serviceMetrics');
+const { bookingsCreated, bookingStatusChanges } = require('../utils/serviceMetrics');
 
 const MAX_AMOUNT = 4_294_967_295;
 const REFERENCE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const notBookable = () => new AppError(409, 'TRIP_NOT_BOOKABLE', 'Trip is not open for booking.');
 const seatConflict = (unavailableSeats) =>
   new AppError(409, 'SEAT_CONFLICT', 'The seats could not be reserved.', { unavailableSeats });
+const bookingNotFound = () => new AppError(404, 'NOT_FOUND', 'Booking not found.');
 
 function dependencyData({ status, body }, target, resource, valid, requestId) {
   const missing = body?.error;
@@ -153,4 +155,59 @@ async function createBooking({ tripId, seatNumbers, userId, requestId }) {
   }
 }
 
-module.exports = { getAvailability, createBooking };
+function listMyBookings(userId) {
+  return model.findByUser(userId);
+}
+
+function listTripBookings(tripId) {
+  return model.findByTrip(tripId);
+}
+
+async function getBooking(bookingId, { userId, role }) {
+  const booking = await model.findBooking(bookingId, role === ROLES.ADMIN ? undefined : userId);
+  if (!booking) throw bookingNotFound();
+  return booking;
+}
+
+async function cancelBooking(bookingId, userId) {
+  const cancelled = await model.transaction(async (connection) => {
+    const booking = await model.lockOwnedBooking(connection, bookingId, userId);
+    if (!booking) throw bookingNotFound();
+
+    const now = await model.currentTime(connection);
+    const activeHold = booking.status === 'PENDING_PAYMENT' && booking.hold_expires_at > now;
+    const beforeCutoff =
+      booking.status === 'CONFIRMED' && booking.departure_time - now >= config.cancelCutoffHours * 3_600_000;
+    if (!activeHold && !beforeCutoff) {
+      throw new AppError(409, 'BOOKING_NOT_CANCELLABLE', 'This booking cannot be cancelled.');
+    }
+
+    await model.setCancelled(connection, bookingId, now);
+    await model.releaseAllocations(connection, bookingId);
+    return model.findBooking(bookingId, userId, connection);
+  });
+  bookingStatusChanges.inc({ to: 'CANCELLED' });
+  return cancelled;
+}
+
+async function expireUnpaidBookings() {
+  for (const bookingId of await model.findExpiredHoldIds()) {
+    const expired = await model.transaction(async (connection) => {
+      if (!(await model.setExpiredIfDue(connection, bookingId))) return false;
+      // Creation may have already reclaimed the seat for a different booking.
+      await model.releaseAllocations(connection, bookingId);
+      return true;
+    });
+    if (expired) bookingStatusChanges.inc({ to: 'EXPIRED' });
+  }
+}
+
+module.exports = {
+  getAvailability,
+  createBooking,
+  listMyBookings,
+  listTripBookings,
+  getBooking,
+  cancelBooking,
+  expireUnpaidBookings,
+};

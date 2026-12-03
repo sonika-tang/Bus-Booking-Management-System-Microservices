@@ -11,4 +11,5 @@ Object.assign(process.env, {
   INTERNAL_API_KEY: 'test-internal-key',
   IDENTITY_SERVICE_URL: 'http://identity-service:3001',
   SCHEDULE_SERVICE_URL: 'http://schedule-service:3002',
+  CANCEL_CUTOFF_HOURS: '2',
 });

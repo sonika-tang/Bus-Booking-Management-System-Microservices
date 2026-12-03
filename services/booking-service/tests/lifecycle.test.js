@@ -1,0 +1,116 @@
+'use strict';
+
+jest.mock('../src/models/booking.model', () => ({
+  transaction: jest.fn(),
+  lockOwnedBooking: jest.fn(),
+  currentTime: jest.fn(),
+  setCancelled: jest.fn(),
+  releaseAllocations: jest.fn(),
+  findBooking: jest.fn(),
+  findExpiredHoldIds: jest.fn(),
+  setExpiredIfDue: jest.fn(),
+}));
+
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const app = require('../src/app');
+const config = require('../src/config');
+const model = require('../src/models/booking.model');
+const jobs = require('../src/jobs');
+const { IDS } = require('./fixtures/dependencies');
+
+const bookingId = 'c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f';
+const now = new Date('2026-12-01T02:15:00.000Z');
+const connection = {};
+
+function cancel() {
+  const token = jwt.sign({ sub: IDS.passengerA, role: 'PASSENGER' }, config.jwtSecret);
+  return request(app)
+    .patch('/api/bookings/' + bookingId + '/cancel')
+    .set('Authorization', 'Bearer ' + token);
+}
+
+async function statusCount(to) {
+  const response = await request(app).get('/metrics').expect(200);
+  return Number(response.text.match(new RegExp('^booking_status_changes_total[{]to="' + to + '".* ([0-9]+)$', 'm'))[1]);
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  model.transaction.mockImplementation((work) => work(connection));
+  model.currentTime.mockResolvedValue(now);
+  model.findBooking.mockResolvedValue({ bookingId, status: 'CANCELLED' });
+});
+
+it('allows cancellation exactly two hours from departure and increments the committed status', async () => {
+  const before = await statusCount('CANCELLED');
+  model.lockOwnedBooking.mockResolvedValue({
+    status: 'CONFIRMED',
+    departure_time: new Date(now.getTime() + 7_200_000),
+  });
+
+  const response = await cancel();
+  expect(response.status).toBe(200);
+  expect(response.body.data.status).toBe('CANCELLED');
+  expect(model.setCancelled).toHaveBeenCalledWith(connection, bookingId, now);
+  expect(model.releaseAllocations).toHaveBeenCalledWith(connection, bookingId);
+  expect(await statusCount('CANCELLED')).toBe(before + 1);
+});
+
+it.each([
+  { status: 'CONFIRMED', departure_time: new Date(now.getTime() + 7_199_999) },
+  { status: 'PENDING_PAYMENT', hold_expires_at: now },
+  { status: 'EXPIRED' },
+  { status: 'CANCELLED' },
+])('rejects ineligible cancellation of $status', async (booking) => {
+  model.lockOwnedBooking.mockResolvedValue(booking);
+  const response = await cancel();
+  expect(response.status).toBe(409);
+  expect(response.body.error.code).toBe('BOOKING_NOT_CANCELLABLE');
+  expect(model.setCancelled).not.toHaveBeenCalled();
+  expect(model.releaseAllocations).not.toHaveBeenCalled();
+});
+
+it('leaves the cancellation counter unchanged when commit fails', async () => {
+  const before = await statusCount('CANCELLED');
+  model.lockOwnedBooking.mockResolvedValue({
+    status: 'PENDING_PAYMENT',
+    hold_expires_at: new Date(now.getTime() + 1),
+  });
+  model.transaction.mockImplementation(async (work) => {
+    await work(connection);
+    throw new Error('Commit failed');
+  });
+  await cancel().expect(500);
+  expect(model.releaseAllocations).toHaveBeenCalledWith(connection, bookingId);
+  expect(await statusCount('CANCELLED')).toBe(before);
+});
+
+it('starts a single sweep every 30 seconds, skips overlaps and stops on shutdown', async () => {
+  jest.useFakeTimers();
+  let finishSweep;
+  model.findExpiredHoldIds.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishSweep = resolve;
+    }),
+  );
+  model.findExpiredHoldIds.mockResolvedValue([]);
+  try {
+    jobs.start();
+    jobs.start();
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(model.findExpiredHoldIds).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(30_001);
+    expect(model.findExpiredHoldIds).toHaveBeenCalledTimes(1);
+    finishSweep([]);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(model.findExpiredHoldIds).toHaveBeenCalledTimes(2);
+    jobs.stop();
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(model.findExpiredHoldIds).toHaveBeenCalledTimes(2);
+  } finally {
+    jobs.stop();
+    finishSweep([]);
+    jest.useRealTimers();
+  }
+});

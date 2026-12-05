@@ -1,0 +1,222 @@
+{
+    "info": {
+        "name": "Bus Booking - Schedule Service",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://localhost:8080"
+        },
+        {
+            "key": "scheduleDirectUrl",
+            "value": "http://localhost:3002"
+        },
+        {
+            "key": "internalApiKey",
+            "value": ""
+        },
+        {
+            "key": "searchDate",
+            "value": ""
+        },
+        {
+            "key": "tripId",
+            "value": ""
+        }
+    ],
+    "item": [
+        {
+            "name": "02 Schedule",
+            "item": [
+                {
+                    "name": "Locations",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/locations"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 with 5 cities', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.length).to.be.at.least(5);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Search trips (tomorrow, Phnom Penh -> Siem Reap)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/search?origin=Phnom Penh&destination=Siem Reap&date={{searchDate}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "exec": [
+                                    "const tomorrowPP = new Date(Date.now() + 7 * 3600e3 + 24 * 3600e3);",
+                                    "pm.collectionVariables.set('searchDate', tomorrowPP.toISOString().slice(0, 10));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const data = pm.response.json().data;",
+                                    "pm.test('200 with SCHEDULED trips sorted by departure', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(data.length).to.be.above(0);",
+                                    "  data.forEach((t) => pm.expect(t.status).to.eql('SCHEDULED'));",
+                                    "  const times = data.map((t) => t.departureTime);",
+                                    "  pm.expect(times).to.eql([...times].sort());",
+                                    "});",
+                                    "pm.test('includes a low-fare test trip', () => pm.expect(data.some((t) => t.fare === 100)).to.be.true);",
+                                    "if (data.length) pm.collectionVariables.set('tripId', data[0].tripId);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Search trips - missing date (400)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/search?origin=Phnom Penh&destination=Siem Reap"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('400 VALIDATION_ERROR', () => {",
+                                    "  pm.response.to.have.status(400);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Trip details",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/{{tripId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 with the Trip object', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const t = pm.response.json().data;",
+                                    "  pm.expect(t.tripId).to.eql(pm.collectionVariables.get('tripId'));",
+                                    "  pm.expect(t).to.have.keys('tripId','status','route','bus','departureTime','arrivalTime','fare','currency');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Trip details - unknown (404)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/00000000-0000-4000-8000-000000000000"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('404 NOT_FOUND', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Internal (direct, needs docker-compose.dev.yml)",
+                    "item": [
+                        {
+                            "name": "Internal trip - no key (403)",
+                            "request": {
+                                "method": "GET",
+                                "url": "{{scheduleDirectUrl}}/internal/trips/{{tripId}}"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('403 FORBIDDEN', () => pm.response.to.have.status(403));"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Internal trip - unknown (404)",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "X-Internal-Key",
+                                        "value": "{{internalApiKey}}"
+                                    }
+                                ],
+                                "url": "{{scheduleDirectUrl}}/internal/trips/00000000-0000-4000-8000-000000000000"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('404 NOT_FOUND', () => pm.response.to.have.status(404));"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Internal trip - OK (200)",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "X-Internal-Key",
+                                        "value": "{{internalApiKey}}"
+                                    }
+                                ],
+                                "url": "{{scheduleDirectUrl}}/internal/trips/{{tripId}}"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('200 with fare and seatCapacity', () => {",
+                                            "  pm.response.to.have.status(200);",
+                                            "  const t = pm.response.json().data;",
+                                            "  pm.expect(t.fare).to.be.a('number');",
+                                            "  pm.expect(t.bus.seatCapacity).to.be.a('number');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

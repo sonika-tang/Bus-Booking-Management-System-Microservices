@@ -44,10 +44,10 @@ curl "http://localhost:8080/api/schedule/trips/search?origin=Phnom%20Penh&destin
 
 ## Tasks (P1 first)
 
-- [ ] `buses`, `routes` and `trips` tables, plus **seed data with dates relative to `NOW()`**: 5 cities, 3 buses, 4 routes, trips for the next 7 days
-- [ ] `GET /internal/trips/:tripId` (returns the Trip object, any status). **Booking needs this by Day 2.**
-- [ ] `GET /api/schedule/trips/search` (origin, destination and date are required; `400 VALIDATION_ERROR` otherwise)
-- [ ] `GET /api/schedule/trips/:tripId`
+- [x] `buses`, `routes` and `trips` tables, plus **seed data with dates relative to `NOW()`**: 5 cities, 3 buses, 4 routes, trips for the next 7 days
+- [x] `GET /internal/trips/:tripId` (returns the Trip object, any status). **Booking needs this by Day 2.**
+- [x] `GET /api/schedule/trips/search` (origin, destination and date are required; `400 VALIDATION_ERROR` otherwise)
+- [x] `GET /api/schedule/trips/:tripId`
 - [ ] Admin: create and list buses, create and list routes, create trip, cancel trip (`409 INVALID_STATUS_CHANGE`)
 - [ ] Tests and Postman requests (folder "02 Schedule")
 - [ ] P2: locations, admin trip list, bus and route updates
@@ -57,6 +57,12 @@ curl "http://localhost:8080/api/schedule/trips/search?origin=Phnom%20Penh&destin
 - **Phnom Penh day → UTC range:** `date=2026-12-05` means `2026-12-04T17:00:00Z` up to (not including) `2026-12-05T17:00:00Z`.
 - `fare` is a whole number of riel (`INT UNSIGNED`). The currency comes from `config.currency` (`KHR`).
 - The Trip object shape is a **cross-service contract**: Booking reads `status`, `departureTime`, `fare` and `bus.seatCapacity`. Don't rename fields without Member 3.
+
+- **Seed data:** 5 cities, 3 buses, 4 routes (all from Phnom Penh) and 6 daily departures for today + the next 7 Phnom Penh days (48 trips).
+  The daily 20:00 Phnom Penh → Siem Reap trip costs **100 riel**, for real payment tests.
+  Dates are computed from `UTC_TIMESTAMP()` when the database is first created. To get fresh dates: `docker compose down -v` (deletes **all** local databases).
+- **Locations:** `GET /api/schedule/locations` returns `{ "data": ["Battambang", "Kampot", ...] }`, the distinct cities on routes.
+- **Internal API:** `GET /internal/trips/:tripId` needs `X-Internal-Key`. 403 without it, 404 for an unknown trip. Not routed by the gateway: test it with `docker-compose.dev.yml` (port 3002).
 
 ## Done when
 

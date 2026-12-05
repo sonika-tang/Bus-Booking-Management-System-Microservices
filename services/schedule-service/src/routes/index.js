@@ -7,4 +7,8 @@ const { Router } = require('express');
 
 const router = Router();
 
+router.use(require('./trip.routes'));
+router.use(require('./location.routes'));
+router.use(require('./internal.routes'));
+
 module.exports = router;

@@ -3,6 +3,22 @@
 
 const { required, optional, integer } = require('./env');
 
+const PROVIDERS = ['mock', 'bakong'];
+const paymentProvider = optional('PAYMENT_PROVIDER', 'mock');
+if (!PROVIDERS.includes(paymentProvider)) {
+  throw new Error(`Environment variable PAYMENT_PROVIDER must be one of: ${PROVIDERS.join(', ')}`);
+}
+
+// With the real provider, a missing Bakong setting stops the service at startup.
+const bakongSetting = (name) => (paymentProvider === 'bakong' ? required(name) : optional(name, ''));
+
+// KHQR limits. Checked at startup, so a wrong value doesn't fail on the first payment instead.
+function limited(name, maxLength) {
+  const value = bakongSetting(name);
+  if (value.length > maxLength) throw new Error(`Environment variable ${name} must be at most ${maxLength} characters`);
+  return value;
+}
+
 module.exports = {
   serviceName: 'payment-service',
   port: integer('PORT', 3004),
@@ -20,10 +36,12 @@ module.exports = {
   // Payment only. Bakong values are secrets: never log them.
   bookingServiceUrl: required('BOOKING_SERVICE_URL'),
   currency: optional('CURRENCY', 'KHR'),
-  paymentProvider: optional('PAYMENT_PROVIDER', 'mock'), // 'mock' | 'bakong'
+  paymentProvider, // 'mock' | 'bakong'
   bakong: {
-    apiUrl: optional('BAKONG_API_URL', ''),
-    apiToken: optional('BAKONG_API_TOKEN', ''),
-    accountId: optional('BAKONG_ACCOUNT_ID', ''),
+    apiUrl: bakongSetting('BAKONG_API_URL'),
+    apiToken: bakongSetting('BAKONG_API_TOKEN'),
+    accountId: limited('BAKONG_ACCOUNT_ID', 32),
+    merchantName: limited('BAKONG_MERCHANT_NAME', 25),
+    merchantCity: limited('BAKONG_MERCHANT_CITY', 15),
   },
 };

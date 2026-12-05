@@ -21,17 +21,17 @@ The four responsibilities live in separate places on purpose:
 payment-service/
 ├── src/
 │   ├── config/        index.js (settings), env.js, db.js           provided
-│   ├── routes/        index.js                                     TODO: add payment routes (incl. the mock-pay guard)
-│   ├── controllers/   health.controller.js                         TODO: add your controllers
-│   ├── services/      payment logic + verification                 TODO: create (keep verification separate)
-│   ├── providers/     mock and Bakong adapters                     TODO: create (interface in its README)
-│   ├── clients/       calls to Booking                             TODO: create (on utils/httpClient.js)
-│   ├── models/        SQL on payment_db                            TODO: create
+│   ├── routes/        payment.routes.js (TODO #9: check, mock-pay guard)
+│   ├── controllers/   payment.controller.js, health.controller.js
+│   ├── services/      payment.service.js (TODO #9: separate verification service)
+│   ├── providers/     mock and Bakong adapters (TODO #9: checkStatus)
+│   ├── clients/       booking.client.js (TODO #9: payment-result)
+│   ├── models/        payment.model.js, SQL on payment_db
 │   ├── middleware/    request ID, logging, auth, errors            shared
 │   ├── utils/         AppError, logger, metrics, httpClient        shared
 │   └── app.js, server.js                                           shared
-├── tests/             template.test.js (shared)                    TODO: add one test file per feature
-├── db/init/           001_init.sql                                 TODO: payments table
+├── tests/             one file per feature; fixtures/booking.js stands in for Booking
+├── db/init/           001_init.sql, payments table
 └── Dockerfile, package.json                                        provided
 ```
 
@@ -46,16 +46,60 @@ docker compose logs -f payment-service
 curl http://localhost:8080/health/payment
 ```
 
+## Try it without Booking (until issue #7 is merged)
+
+`tests/fixtures/booking.js` stands in for Booking: any booking ID is a pending 100-riel booking with a 5-minute hold. You need a `payment_db` with `db/init/001_init.sql` loaded. The dev override publishes one on port 3310.
+
+1. In PowerShell, at the repo root, start the stand-in:
+
+   ```powershell
+   $env:INTERNAL_API_KEY = 'local-test-key'
+   node services/payment-service/tests/fixtures/booking.js
+   ```
+
+2. In a second terminal, start Payment. Use your own database password:
+
+   ```powershell
+   $env:DB_HOST = '127.0.0.1'; $env:DB_PORT = '3310'; $env:DB_NAME = 'payment_db'
+   $env:DB_USER = 'payment_user'; $env:DB_PASSWORD = '<your password>'
+   $env:JWT_SECRET = 'local-test-secret'; $env:INTERNAL_API_KEY = 'local-test-key'
+   $env:BOOKING_SERVICE_URL = 'http://127.0.0.1:33004'
+   npm.cmd --prefix services/payment-service start
+   ```
+
+   For a real KHQR, also set `PAYMENT_PROVIDER=bakong` and the five `BAKONG_*` variables before starting.
+
+3. In a third terminal, make a token for the stand-in's passenger:
+
+   ```powershell
+   $env:JWT_SECRET = 'local-test-secret'
+   node scripts/dev-token.js PASSENGER 3f6c1a52-8d0e-4b7a-9c41-5e2f7d8a9b10
+   ```
+
+4. Import [payment.postman_collection.json](../../postman/payment.postman_collection.json), set `passengerToken`, and run the requests in order. To scan the QR, paste `qrImage` into a browser's address bar.
+
+## Notes
+
+- **`npm audit`** reports `axios`, which `bakong-khqr` uses only in its deep-link and account-check helpers. This service doesn't call them.
+- **SQL:** use `pool.execute` in `models/`. With `pool.query`, a failed statement would put the MD5 in the logs.
+- **Existing volume:** `db/init` runs only on an empty one. Reset it, or apply the file by hand (see [db/README.md](db/README.md)).
+
 ## Tasks (P1 first, mock before Bakong)
 
-- [ ] `payments` table (it also needs `md5`, `needs_reconciliation` and `booking_notified`)
-- [ ] Clients for Booking's two internal endpoints (`GET /internal/bookings/:bookingId`, `POST .../payment-result`) in `src/clients/`
-- [ ] **Mock provider** (`providers/mock.provider.js`): build it first, so the full flow works on Day 3 without Bakong
-- [ ] `POST /api/payments`: the 5 steps in the contract (owner check, payable, amount from the booking, expiry, no duplicates)
-- [ ] `GET /api/payments/:paymentId`, `POST .../check` (in a separate verification service), `POST .../mock-pay`
-- [ ] Metrics `payments_total`, `payment_provider_requests_total` and `payment_provider_request_duration_seconds`
-- [ ] Tests and Postman requests (folder "04 Payment")
-- [ ] **Bakong:** request SIT access **on Day 1**. Implement `bakong.provider.js` only if access arrives by the end of Day 2.
+- [x] `payments` table (with `md5`, `needs_reconciliation` and `booking_notified`)
+- [x] Booking client for `GET /internal/bookings/:bookingId`
+- [ ] Booking client for `POST .../payment-result` (#9)
+- [x] Mock provider: labelled QR
+- [ ] Mock provider: `checkStatus` (#9)
+- [x] `POST /api/payments`: the 5 steps in the contract (owner check, payable, amount from the booking, expiry, no duplicates)
+- [x] `GET /api/payments/:paymentId`
+- [ ] `POST .../check` (in a separate verification service), `POST .../mock-pay` (#9)
+- [ ] Metrics `payments_total`, `payment_provider_requests_total` and `payment_provider_request_duration_seconds` (#9)
+- [x] Tests and Postman requests for payment creation
+- [ ] Tests and Postman requests for verification (#9)
+- [x] Bakong provider: KHQR and MD5 from the official SDK
+- [ ] Scan the KHQR with a banking app and check the merchant and amount
+- [ ] Bakong provider: check a transaction by MD5 (#9)
 - [ ] P2: `GET /api/payments?bookingId=`
 
 ## Security rules (not optional)

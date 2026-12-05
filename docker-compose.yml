@@ -141,6 +141,8 @@ services:
       BAKONG_API_URL: ${BAKONG_API_URL:-}
       BAKONG_API_TOKEN: ${BAKONG_API_TOKEN:-}
       BAKONG_ACCOUNT_ID: ${BAKONG_ACCOUNT_ID:-}
+      BAKONG_MERCHANT_NAME: ${BAKONG_MERCHANT_NAME:-}
+      BAKONG_MERCHANT_CITY: ${BAKONG_MERCHANT_CITY:-}
     depends_on:
       payment-db:
         condition: service_healthy

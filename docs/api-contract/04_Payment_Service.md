@@ -26,13 +26,22 @@ Shared rules are in [00_Common.md](00_Common.md).
 ## Create payment
 
 **Request:** `{ "bookingId": "c1d2..." }`
-**Response:** `201` with the Payment object.
+**Response:** `201` with the Payment object, or `200` with the existing one (step 5). Only `bookingId` is read from the body.
 
 1. **Get the booking** from Booking with `GET /internal/bookings/:bookingId`. Its `userId` must match the token's `sub`, or the response is `404`.
 2. **Check it can be paid.** The booking must be `PENDING_PAYMENT` with an unexpired hold, or the response is `409 BOOKING_NOT_PAYABLE`.
 3. **Take the amount from the booking.** `amount` and `currency` come from the booking, **never from the client**.
 4. **Match the expiry to the hold.** `expiresAt` is the booking's `holdExpiresAt`.
-5. **Don't create duplicates.** If an unexpired `PENDING` payment already exists for this booking, return it (`200`).
+5. **Don't create duplicates.** If an unexpired `PENDING` payment already exists for this booking, return it (`200`). The database enforces this for simultaneous requests.
+
+If the booking already has a `PAID` payment, the response is `409 BOOKING_NOT_PAYABLE`, even when Booking hasn't been told about it yet. The passenger must not be charged twice.
+
+| Situation | Response |
+|---|---|
+| `bookingId` is missing or isn't a UUID | `400 VALIDATION_ERROR` |
+| The booking doesn't exist or belongs to someone else | `404 NOT_FOUND` |
+| Not pending, hold expired, or already paid | `409 BOOKING_NOT_PAYABLE` |
+| Booking is down or returns invalid data | `503 DEPENDENCY_UNAVAILABLE` |
 
 ## Payment object
 
@@ -48,11 +57,14 @@ Shared rules are in [00_Common.md](00_Common.md).
   "provider": "MOCK",
   "qrString": "MOCK-KHQR|PAY-K7Q2M9XD|100000|KHR",
   "qrImage": "data:image/png;base64,...",
-  "expiresAt": "2026-12-01T02:20:00Z",
+  "expiresAt": "2026-12-01T02:20:00.000Z",
   "paidAt": null,
-  "createdAt": "2026-12-01T02:16:10Z"
+  "createdAt": "2026-12-01T02:16:10.000Z"
 }
 ```
+
+- `qrImage` is a PNG of `qrString`.
+- Times keep milliseconds, so `expiresAt` equals the booking's `holdExpiresAt` exactly.
 
 The response from `check` also includes `bookingStatus`, for example `"CONFIRMED"`.
 
@@ -82,11 +94,12 @@ createQr({ amount, currency, billNumber, expiresAt }) -> { qrString, md5 }
 checkStatus(md5) -> { result: "PAID" | "NOT_FOUND" | "FAILED", amount, currency, transactionHash, paidAt }
 ```
 
-- **bakong:** uses the official KHQR SDK to create the QR, and the Bakong Open API "check transaction by MD5" call to check it. Exact paths are in the official NBC documentation.
+- **bakong:** uses the official KHQR SDK (`bakong-khqr`, individual account) to create the QR without a network call, and the Bakong Open API "check transaction by MD5" call to check it. Exact paths are in the official NBC documentation.
 - **mock:**
   - `qrString` starts with `MOCK-KHQR`.
   - `checkStatus` returns `PAID` only after `mock-pay` has been called.
   - Every response says `"provider": "MOCK"`.
+- The QR contains its creation time, so building it again gives a different MD5. The QR and its MD5 are stored once and never regenerated.
 
 ## Security
 
@@ -104,4 +117,6 @@ checkStatus(md5) -> { result: "PAID" | "NOT_FOUND" | "FAILED", amount, currency,
 
 ## Environment variables
 
-`BOOKING_SERVICE_URL`, `PAYMENT_PROVIDER`, `BAKONG_API_URL`, `BAKONG_API_TOKEN`, `BAKONG_ACCOUNT_ID`, `CURRENCY=KHR`, plus the shared variables.
+`BOOKING_SERVICE_URL`, `PAYMENT_PROVIDER`, `BAKONG_API_URL`, `BAKONG_API_TOKEN`, `BAKONG_ACCOUNT_ID`, `BAKONG_MERCHANT_NAME` (at most 25 characters), `BAKONG_MERCHANT_CITY` (at most 15), `CURRENCY=KHR`, plus the shared variables.
+
+With `PAYMENT_PROVIDER=bakong`, the service refuses to start if any `BAKONG_*` variable is missing.

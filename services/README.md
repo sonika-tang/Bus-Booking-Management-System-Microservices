@@ -37,7 +37,7 @@ A request always flows **route → controller → service → model**. Every fol
 |---|---|---|
 | `src/clients/` | booking, payment | Calls to other services (Booking → Identity and Schedule; Payment → Booking) |
 | `src/providers/` | payment | Mock or Bakong payment adapter |
-| `src/jobs/` | booking | Background seat-hold expiry |
+| `src/jobs/` | booking, identity | Background seat-hold expiry (booking); admin seed at startup (identity) |
 
 ## Shared files: one rule
 

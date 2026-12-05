@@ -180,7 +180,7 @@ async function findExpiredHoldIds() {
 
 async function setExpiredIfDue(connection, bookingId) {
   const [result] = await connection.execute(
-    `UPDATE bookings SET status = 'EXPIRED'
+    `UPDATE bookings SET status = 'EXPIRED', expired_at = UTC_TIMESTAMP(3)
      WHERE booking_id = ? AND status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3)`,
     [bookingId],
   );

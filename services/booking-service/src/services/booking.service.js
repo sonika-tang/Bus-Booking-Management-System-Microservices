@@ -11,6 +11,7 @@ const logger = require('../utils/logger');
 const { bookingsCreated, bookingStatusChanges } = require('../utils/serviceMetrics');
 
 const MAX_AMOUNT = 4_294_967_295;
+const RESERVE_ATTEMPTS = 3;
 const REFERENCE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const notBookable = () => new AppError(409, 'TRIP_NOT_BOOKABLE', 'Trip is not open for booking.');
 const seatConflict = (unavailableSeats) =>
@@ -73,6 +74,8 @@ async function getAvailability(tripId, requestId) {
   };
 }
 
+class IdCollision extends Error {}
+
 async function reserve(connection, draft) {
   await model.deleteExpiredAllocations(connection, draft.tripId, draft.seatNumbers);
   const createdAt = await model.currentTime(connection);
@@ -82,7 +85,13 @@ async function reserve(connection, draft) {
     createdAt,
     holdExpiresAt: new Date(createdAt.getTime() + config.seatHoldMinutes * 60_000),
   };
-  await model.insertBooking(connection, booking);
+  try {
+    await model.insertBooking(connection, booking);
+  } catch (error) {
+    // Seats are unique within a request, so a duplicate here is the generated booking ID or reference.
+    if (error.code === 'ER_DUP_ENTRY') throw new IdCollision();
+    throw error;
+  }
 
   const unavailableSeats = [];
   // A duplicate rolls back only its INSERT in MySQL. Check subsequent seats so the response can name every conflict.
@@ -98,12 +107,38 @@ async function reserve(connection, draft) {
   return booking;
 }
 
-async function reserveSeats(draft) {
-  try {
-    return await model.transaction((connection) => reserve(connection, draft));
-  } catch (error) {
-    if (!['ER_LOCK_DEADLOCK', 'ER_DUP_ENTRY'].includes(error.code)) throw error;
-    throw seatConflict([]);
+const newIds = () => ({ bookingId: randomUUID(), bookingReference: newReference() });
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The database could not finish the reservation. Says nothing about whether the seats are free.
+const bookingBusy = () => new AppError(503, 'DEPENDENCY_UNAVAILABLE', 'Booking is temporarily busy. Please try again.');
+
+async function reserveSeats(draft, requestId) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await model.transaction((connection) => reserve(connection, draft));
+    } catch (error) {
+      const last = attempt === RESERVE_ATTEMPTS;
+      if (error instanceof IdCollision) {
+        if (last) throw new Error('Could not generate a unique booking ID and reference', { cause: error });
+        draft = { ...draft, ...newIds() };
+      } else if (error.code === 'ER_LOCK_DEADLOCK') {
+        // A deadlock does not mean the seats are taken, so it is never a SEAT_CONFLICT (and never a 500, issue #4).
+        if (last) {
+          logger.error({ requestId, errorCode: error.code, attempts: attempt }, 'Booking reservation deadlocked');
+          throw bookingBusy();
+        }
+        await pause(randomInt(10, 50) * attempt);
+      } else if (error.code === 'ER_LOCK_WAIT_TIMEOUT') {
+        // Already waited innodb_lock_wait_timeout: retrying would only hold the request longer.
+        logger.error({ requestId, errorCode: error.code }, 'Booking reservation lock wait timeout');
+        throw bookingBusy();
+      } else if (error.code === 'ER_DUP_ENTRY') {
+        // Only the seat keys remain: booking_seats (unique seats per request) and seat_allocations.
+        throw seatConflict([]);
+      } else {
+        throw error;
+      }
+    }
   }
 }
 
@@ -126,26 +161,28 @@ async function createBooking({ tripId, seatNumbers, userId, requestId }) {
     }
 
     const passenger = await getPassenger(userId, requestId);
-    const booking = await reserveSeats({
-      bookingId: randomUUID(),
-      bookingReference: newReference(),
-      tripId,
-      tripSnapshot: {
-        origin: trip.route.origin,
-        destination: trip.route.destination,
-        departureTime,
-        busName: trip.bus.name,
+    const booking = await reserveSeats(
+      {
+        ...newIds(),
+        tripId,
+        tripSnapshot: {
+          origin: trip.route.origin,
+          destination: trip.route.destination,
+          departureTime,
+          busName: trip.bus.name,
+        },
+        seatNumbers: [...seatNumbers].sort((a, b) => a - b),
+        userId,
+        passengerName: passenger.fullName,
+        passengerPhone: passenger.phone,
+        totalAmount,
+        currency: config.currency,
+        status: 'PENDING_PAYMENT',
+        confirmedAt: null,
+        cancelledAt: null,
       },
-      seatNumbers: [...seatNumbers].sort((a, b) => a - b),
-      userId,
-      passengerName: passenger.fullName,
-      passengerPhone: passenger.phone,
-      totalAmount,
-      currency: config.currency,
-      status: 'PENDING_PAYMENT',
-      confirmedAt: null,
-      cancelledAt: null,
-    });
+      requestId,
+    );
     bookingsCreated.inc({ result: 'success' });
     return booking;
   } catch (error) {

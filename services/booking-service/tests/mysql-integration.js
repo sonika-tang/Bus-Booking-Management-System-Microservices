@@ -122,13 +122,39 @@ async function main() {
       ['ix_bookings_user_created', 'user_id,created_at', false],
       ['ix_bookings_trip', 'trip_id', false],
       ['ix_bookings_status_hold', 'status,hold_expires_at', false],
+      ['uq_booking_payment', 'payment_id', true],
     ]) {
       const row = index(name);
       assert.ok(row, 'missing index ' + name);
       assert.equal(row.columns, columns);
       assert.equal(Number(row.non_unique ?? row.NON_UNIQUE), unique ? 0 : 1);
     }
-    process.stdout.write('PASS bookings indexes for history, trip lists and the expiry sweep\n');
+    const columns = await query(
+      `SELECT column_name AS name, column_type AS type, is_nullable AS nullable FROM information_schema.columns
+       WHERE table_schema = DATABASE() AND table_name = 'bookings'
+       AND column_name IN ('payment_id', 'payment_reference', 'paid_at', 'expired_at') ORDER BY column_name`,
+    );
+    assert.deepEqual(
+      columns.map(({ name, type, nullable }) => [name, type, nullable]),
+      [
+        ['expired_at', 'datetime(3)', 'YES'],
+        ['paid_at', 'datetime(3)', 'YES'],
+        ['payment_id', 'char(36)', 'YES'],
+        ['payment_reference', 'varchar(16)', 'YES'],
+      ],
+    );
+    const paymentId = randomUUID();
+    const paidPair = [];
+    for (let i = 0; i < 2; i += 1) {
+      const seedTrip = addTrip();
+      paidPair.push(await createOk(seedTrip, [1]));
+    }
+    await query('UPDATE bookings SET payment_id = ? WHERE booking_id = ?', [paymentId, paidPair[0].bookingId]);
+    await assert.rejects(
+      query('UPDATE bookings SET payment_id = ? WHERE booking_id = ?', [paymentId, paidPair[1].bookingId]),
+      { code: 'ER_DUP_ENTRY' },
+    );
+    process.stdout.write('PASS bookings indexes, payment columns and one booking per payment ID\n');
 
     // MySQL UUID() is version 1: the format of Schedule's seeded trip IDs.
     const [{ v1TripId }] = await query('SELECT UUID() AS v1TripId');
@@ -293,7 +319,15 @@ async function main() {
       const snapshot = await detail(expired.bookingId, passengerA);
       assert.equal(snapshot.status, 'EXPIRED');
       assert.deepEqual(snapshot.seatNumbers, expired.seatNumbers);
+      const [{ expired_at: expiredAt }] = await query('SELECT expired_at FROM bookings WHERE booking_id = ?', [
+        expired.bookingId,
+      ]);
+      assert.ok(expiredAt instanceof Date, 'expired_at is set by the sweep');
     }
+    const [{ expired_at: notExpired }] = await query('SELECT expired_at FROM bookings WHERE booking_id = ?', [
+      reclaimed.bookingId,
+    ]);
+    assert.equal(notExpired, null);
     checkError(await cancel(due.bookingId), 409, 'BOOKING_NOT_CANCELLABLE');
     await checkRows(dueTrip, 1, 1, []);
     assert.ok((await availability(dueTrip)).availableSeats.includes(20));

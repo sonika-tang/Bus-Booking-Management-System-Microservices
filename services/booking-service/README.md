@@ -23,7 +23,7 @@ History reads the trip, passenger and seat snapshots saved at creation. Send can
 
 The route passes input through the controller and service to the MySQL model. The model reclaims expired allocations for the requested seats, then inserts the booking, its seat history, and its allocations in one InnoDB transaction. Availability treats confirmed allocations and unexpired holds as taken. An expired hold becomes available immediately, and its allocation can be reclaimed by the next reservation while its original seat history is preserved.
 
-MySQL enforces `UNIQUE (trip_id, seat_number)` on `seat_allocations`. If two requests race, the database accepts only one allocation. An allocation conflict rolls back all changes for the failed request and returns `409 SEAT_CONFLICT` with the conflicting seats in `details.unavailableSeats`. A deadlock also rolls back and returns `409 SEAT_CONFLICT`. The list is empty when MySQL aborts the transaction before Booking identifies a conflicting seat, so the client can refresh availability and retry.
+MySQL enforces `UNIQUE (trip_id, seat_number)` on `seat_allocations`. If two requests race, the database accepts only one allocation. An allocation conflict rolls back all changes for the failed request and returns `409 SEAT_CONFLICT` with the conflicting seats in `details.unavailableSeats`. The list is empty when MySQL aborts the transaction before Booking identifies a conflicting seat, so the client can refresh availability and retry. A deadlock rolls back and Booking retries the reservation up to three times in total. If every attempt deadlocks, or a lock wait times out, Booking returns `503 DEPENDENCY_UNAVAILABLE` because the seats may still be free.
 
 Booking sweeps overdue unpaid holds every 30 seconds. Cancellation and expiry update the booking status and delete allocations by booking ID in one transaction. The booking and its seat history remain available, including when a different booking has already reclaimed the seats.
 
@@ -66,7 +66,7 @@ node services/booking-service/tests/mysql-integration.js
 
 To use a database on another port, set `$env:BOOKING_INTEGRATION_DB_PORT` first. The schema is read only when the container starts, so after a schema change, start a new container.
 
-The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes, a version 1 trip ID made by MySQL `UUID()`, simultaneous requests for the same seat, multi-seat rollback, and the database uniqueness constraint. It also checks history permissions and ordering, cancellation, expiry, seat reuse, and both counters on Booking's internal `/metrics`. It seeds confirmed bookings in the test database for the cancellation checks.
+The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes and payment columns, a version 1 trip ID made by MySQL `UUID()`, simultaneous requests for the same seat, multi-seat rollback, and the database uniqueness constraint. It also checks history permissions and ordering, cancellation, expiry, seat reuse, and both counters on Booking's internal `/metrics`. It seeds confirmed bookings in the test database for the cancellation checks.
 
 To send these checks through a local gateway, point its Booking upstream to `127.0.0.1:3003` and set `BOOKING_INTEGRATION_GATEWAY_URL` to the gateway's base URL. The script starts its test Booking instance on port 3003 in this mode.
 

@@ -173,9 +173,97 @@ describe('trip ID formats', () => {
   });
 });
 
-it.each(['ER_LOCK_DEADLOCK', 'ER_DUP_ENTRY'])('maps a transaction %s to HTTP 409', async (code) => {
-  model.transaction.mockRejectedValue({ code });
+describe('reservation retries', () => {
+  it('retries a deadlocked transaction and creates one booking', async () => {
+    model.transaction.mockRejectedValueOnce({ code: 'ER_LOCK_DEADLOCK' });
+    const response = await create();
+    expect(response.status).toBe(201);
+    expect(model.transaction).toHaveBeenCalledTimes(2);
+    expect(model.insertBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 503, not a seat conflict, after three deadlocks in a row', async () => {
+    model.transaction.mockRejectedValue({ code: 'ER_LOCK_DEADLOCK' });
+    const response = await create();
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'Booking is temporarily busy. Please try again.',
+      requestId: 'create-test-id',
+    });
+    expect(response.body.error).not.toHaveProperty('details');
+    expect(model.transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it('still answers 409 with the seats when a retry after a deadlock finds them taken', async () => {
+    model.transaction.mockRejectedValueOnce({ code: 'ER_LOCK_DEADLOCK' });
+    model.insertAllocation.mockRejectedValueOnce({ code: 'ER_DUP_ENTRY' });
+    const response = await create();
+    expect(response.status).toBe(409);
+    expect(response.body.error).toMatchObject({ code: 'SEAT_CONFLICT', details: { unavailableSeats: [14] } });
+    expect(model.transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers 503 on a lock wait timeout without retrying', async () => {
+    model.transaction.mockRejectedValue({ code: 'ER_LOCK_WAIT_TIMEOUT' });
+    const response = await create();
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatchObject({
+      code: 'DEPENDENCY_UNAVAILABLE',
+      message: 'Booking is temporarily busy. Please try again.',
+    });
+    expect(model.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a booking ID or reference collision with new values', async () => {
+    model.insertBooking.mockRejectedValueOnce({ code: 'ER_DUP_ENTRY' });
+    const response = await create();
+    expect(response.status).toBe(201);
+    expect(model.transaction).toHaveBeenCalledTimes(2);
+    const [[, first], [, second]] = model.insertBooking.mock.calls;
+    expect(second.bookingId).not.toBe(first.bookingId);
+    expect(second.bookingReference).not.toBe(first.bookingReference);
+    expect(response.body.data).toMatchObject({
+      bookingId: second.bookingId,
+      bookingReference: second.bookingReference,
+    });
+    expect(response.body.data.bookingReference).toMatch(/^BK-[2-9A-HJ-NP-Z]{6}$/);
+    expect(model.insertAllocation).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up with a 500, not a seat conflict, after three ID collisions', async () => {
+    model.insertBooking.mockRejectedValue({ code: 'ER_DUP_ENTRY' });
+    const response = await create();
+    expect(response.status).toBe(500);
+    expect(response.body.error.code).toBe('INTERNAL_ERROR');
+    expect(model.transaction).toHaveBeenCalledTimes(3);
+    expect(model.insertAllocation).not.toHaveBeenCalled();
+  });
+
+  it('does not report an unrelated database error as a seat conflict', async () => {
+    model.transaction.mockRejectedValue({ code: 'ER_NO_SUCH_TABLE' });
+    const response = await create();
+    expect(response.status).toBe(500);
+    expect(response.body.error.code).toBe('INTERNAL_ERROR');
+    expect(model.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the response free of internal fields such as the request ID', async () => {
+    const response = await create();
+    expect(response.body.data).not.toHaveProperty('requestId');
+  });
+});
+
+it('maps a transaction ER_DUP_ENTRY to HTTP 409', async () => {
+  model.transaction.mockRejectedValue({ code: 'ER_DUP_ENTRY' });
   const response = await create();
   expect(response.status).toBe(409);
   expect(response.body.error).toMatchObject({ code: 'SEAT_CONFLICT', details: { unavailableSeats: [] } });
+});
+
+it('maps a repeated transaction ER_LOCK_DEADLOCK to HTTP 503, never 500', async () => {
+  model.transaction.mockRejectedValue({ code: 'ER_LOCK_DEADLOCK' });
+  const response = await create();
+  expect(response.status).toBe(503);
+  expect(response.body.error.code).toBe('DEPENDENCY_UNAVAILABLE');
 });

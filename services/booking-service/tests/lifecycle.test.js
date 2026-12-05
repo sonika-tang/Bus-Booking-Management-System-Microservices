@@ -86,6 +86,34 @@ it('leaves the cancellation counter unchanged when commit fails', async () => {
   expect(await statusCount('CANCELLED')).toBe(before);
 });
 
+describe('booking ID formats', () => {
+  const token = () => 'Bearer ' + jwt.sign({ sub: IDS.passengerA, role: 'PASSENGER' }, config.jwtSecret);
+
+  it.each([
+    ['v1', 'f8d372c9-f059-11f1-9bd6-2a6a3d31d8ea'],
+    ['v4', bookingId],
+  ])('accepts a %s booking ID and normalises case', async (_version, id) => {
+    model.findBooking.mockResolvedValue({ bookingId: id });
+    const response = await request(app)
+      .get('/api/bookings/' + id.toUpperCase())
+      .set('Authorization', token());
+    expect(response.status).toBe(200);
+    expect(model.findBooking).toHaveBeenCalledWith(id, IDS.passengerA);
+  });
+
+  it.each(['no', 'c1d2e3f4a5b64c7d8e9f0a1b2c3d4e5f', 'c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5'])(
+    'rejects malformed booking ID %j',
+    async (id) => {
+      const response = await request(app)
+        .patch('/api/bookings/' + id + '/cancel')
+        .set('Authorization', token());
+      expect(response.status).toBe(400);
+      expect(response.body.error.details).toEqual({ bookingId: 'Must be a UUID.' });
+      expect(model.transaction).not.toHaveBeenCalled();
+    },
+  );
+});
+
 it('starts a single sweep every 30 seconds, skips overlaps and stops on shutdown', async () => {
   jest.useFakeTimers();
   let finishSweep;

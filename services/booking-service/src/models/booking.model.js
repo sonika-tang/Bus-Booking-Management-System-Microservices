@@ -100,6 +100,97 @@ async function findUnavailableSeats(tripId) {
   return rows.map((row) => row.seat_number);
 }
 
+async function readBookings(connection, filter, params) {
+  const [rows] = await connection.execute(
+    `SELECT b.*, s.seat_number FROM bookings b
+     JOIN booking_seats s ON s.booking_id = b.booking_id
+     WHERE ${filter}
+     ORDER BY b.created_at DESC, b.booking_id, s.seat_number`,
+    params,
+  );
+  const bookings = new Map();
+  for (const row of rows) {
+    if (!bookings.has(row.booking_id)) {
+      bookings.set(row.booking_id, {
+        bookingId: row.booking_id,
+        bookingReference: row.booking_reference,
+        userId: row.user_id,
+        tripId: row.trip_id,
+        tripSnapshot: {
+          origin: row.origin,
+          destination: row.destination,
+          departureTime: row.departure_time,
+          busName: row.bus_name,
+        },
+        seatNumbers: [],
+        passengerName: row.passenger_name,
+        passengerPhone: row.passenger_phone,
+        totalAmount: row.total_amount,
+        currency: row.currency,
+        status: row.status,
+        holdExpiresAt: row.hold_expires_at,
+        createdAt: row.created_at,
+        confirmedAt: row.confirmed_at,
+        cancelledAt: row.cancelled_at,
+      });
+    }
+    bookings.get(row.booking_id).seatNumbers.push(row.seat_number);
+  }
+  return [...bookings.values()];
+}
+
+function findByUser(userId) {
+  return readBookings(pool, 'b.user_id = ?', [userId]);
+}
+
+function findByTrip(tripId) {
+  return readBookings(pool, 'b.trip_id = ?', [tripId]);
+}
+
+async function findBooking(bookingId, userId, connection = pool) {
+  const [booking] =
+    userId === undefined
+      ? await readBookings(connection, 'b.booking_id = ?', [bookingId])
+      : await readBookings(connection, 'b.booking_id = ? AND b.user_id = ?', [bookingId, userId]);
+  return booking;
+}
+
+async function lockOwnedBooking(connection, bookingId, userId) {
+  const [[booking]] = await connection.execute(
+    `SELECT status, hold_expires_at, departure_time FROM bookings
+     WHERE booking_id = ? AND user_id = ? FOR UPDATE`,
+    [bookingId, userId],
+  );
+  return booking;
+}
+
+async function setCancelled(connection, bookingId, cancelledAt) {
+  await connection.execute("UPDATE bookings SET status = 'CANCELLED', cancelled_at = ? WHERE booking_id = ?", [
+    cancelledAt,
+    bookingId,
+  ]);
+}
+
+async function findExpiredHoldIds() {
+  const [rows] = await pool.execute(
+    "SELECT booking_id FROM bookings WHERE status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3)",
+  );
+  return rows.map((row) => row.booking_id);
+}
+
+async function setExpiredIfDue(connection, bookingId) {
+  const [result] = await connection.execute(
+    `UPDATE bookings SET status = 'EXPIRED', expired_at = UTC_TIMESTAMP(3)
+     WHERE booking_id = ? AND status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3)`,
+    [bookingId],
+  );
+  return result.affectedRows === 1;
+}
+
+async function releaseAllocations(connection, bookingId) {
+  await connection.execute('DELETE FROM seat_allocations WHERE booking_id = ?', [bookingId]);
+}
+
 module.exports = {
   transaction,
   currentTime,
@@ -107,4 +198,12 @@ module.exports = {
   insertBooking,
   insertAllocation,
   findUnavailableSeats,
+  findByUser,
+  findByTrip,
+  findBooking,
+  lockOwnedBooking,
+  setCancelled,
+  findExpiredHoldIds,
+  setExpiredIfDue,
+  releaseAllocations,
 };

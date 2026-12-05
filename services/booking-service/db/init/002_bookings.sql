@@ -16,7 +16,12 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_at DATETIME(3) NOT NULL,
   confirmed_at DATETIME(3),
   cancelled_at DATETIME(3),
+  expired_at DATETIME(3) NULL,
+  payment_id CHAR(36) NULL,
+  payment_reference VARCHAR(16) NULL,
+  paid_at DATETIME(3) NULL,
   UNIQUE KEY uq_booking_reference (booking_reference),
+  UNIQUE KEY uq_booking_payment (payment_id),
   KEY ix_bookings_user_created (user_id, created_at),
   KEY ix_bookings_trip (trip_id),
   KEY ix_bookings_status_hold (status, hold_expires_at)

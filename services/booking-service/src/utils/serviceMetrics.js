@@ -11,4 +11,13 @@ const bookingsCreated = new client.Counter({
 
 for (const result of ['success', 'seat_conflict', 'trip_not_bookable', 'error']) bookingsCreated.inc({ result }, 0);
 
-module.exports = { bookingsCreated };
+const bookingStatusChanges = new client.Counter({
+  name: 'booking_status_changes_total',
+  help: 'Committed booking status changes.',
+  labelNames: ['to'],
+  registers: [register],
+});
+
+for (const to of ['CONFIRMED', 'CANCELLED', 'EXPIRED']) bookingStatusChanges.inc({ to }, 0);
+
+module.exports = { bookingsCreated, bookingStatusChanges };

@@ -1,16 +1,6 @@
 # Booking & Ticket Service
 
-Booking runs on port 3003 and uses `booking_db` to store bookings, seat history, and active allocations. This branch implements seat availability and booking creation for [issue #4](https://github.com/sonika-tang/Bus-Booking-Management-System-Microservices/issues/4). The [Booking contract](../../docs/api-contract/03_Booking_Service.md) describes the full service.
-
-## Issue #4 checklist
-
-- [x] Booking, seat history and allocation tables with a unique trip/seat key
-- [x] Identity and Schedule clients with request-ID forwarding
-- [x] Public availability and passenger booking creation with five-minute holds
-- [x] Atomic rollback and HTTP 409 for duplicate keys and deadlocks
-- [x] Feature tests, real MySQL concurrency checks, and [Postman examples](postman/booking.postman_collection.json)
-
-Booking history views, cancellation, the scheduled expiry job and Payment integration are tracked separately.
+Booking runs on port 3003 and uses `booking_db` to store bookings, seat history, and active allocations. It handles seat availability, booking creation, history, cancellation and expiry. The [Booking contract](../../docs/api-contract/03_Booking_Service.md) describes the full service.
 
 ## API
 
@@ -18,18 +8,26 @@ Booking history views, cancellation, the scheduled expiry job and Payment integr
 |---|---|---|
 | `GET /api/bookings/trips/:tripId/availability` | Public | `200` with `tripId`, `seatCapacity`, `availableSeats` and `unavailableSeats` |
 | `POST /api/bookings` | Passenger bearer token | `201 PENDING_PAYMENT` with the booking, passenger and trip snapshots, amount and hold deadline |
+| `GET /api/bookings` | Passenger bearer token | `200` with the passenger's bookings, newest first |
+| `GET /api/bookings/:bookingId` | Owner or admin | `200` with the booking, or `404 NOT_FOUND` for a missing or inaccessible booking |
+| `GET /api/bookings/trips/:tripId` | Admin bearer token | `200` with all bookings for the trip |
+| `PATCH /api/bookings/:bookingId/cancel` | Owner | `200` with the cancelled booking, or `409 BOOKING_NOT_CANCELLABLE` when ineligible |
 
 Send a trip UUID and one to five unique seat numbers, for example `{ "tripId": "8d2e4b71-0c5a-4f3e-b6a9-1d7c3e5f9a20", "seatNumbers": [14, 15] }`. A seat must be within the trip's capacity. Booking multiplies Schedule's fare by the number of seats and reads the passenger ID from the token. Schedule supplies the trip via `GET /internal/trips/:tripId`. Identity supplies the passenger via `GET /internal/users/:userId`. Both calls forward `X-Request-Id` and use the shared internal key and three-second timeout.
 
 A missing trip returns `404 NOT_FOUND`. A cancelled or departed trip returns `409 TRIP_NOT_BOOKABLE` on creation. A dependency outage returns `503 DEPENDENCY_UNAVAILABLE`. Success and error bodies follow the [common contract](../../docs/api-contract/00_Common.md).
 
+History reads the trip, passenger and seat snapshots saved at creation. Send cancellation requests with an empty body. An owner can cancel an unpaid hold before its deadline or cancel a confirmed booking at least two hours before the stored departure time. Cancelling a confirmed booking carries no refund.
+
 ## How seats are reserved
 
 The route passes input through the controller and service to the MySQL model. The model reclaims expired allocations for the requested seats, then inserts the booking, its seat history, and its allocations in one InnoDB transaction. Availability treats confirmed allocations and unexpired holds as taken. An expired hold becomes available immediately, and its allocation can be reclaimed by the next reservation while its original seat history is preserved.
 
-MySQL enforces `UNIQUE (trip_id, seat_number)` on `seat_allocations`. If two requests race, the database accepts only one allocation. An allocation conflict rolls back all changes for the failed request and returns `409 SEAT_CONFLICT` with the conflicting seats in `details.unavailableSeats`. A deadlock also rolls back and returns `409 SEAT_CONFLICT`. The list is empty when MySQL aborts the transaction before Booking identifies a conflicting seat, so the client can refresh availability and retry.
+MySQL enforces `UNIQUE (trip_id, seat_number)` on `seat_allocations`. If two requests race, the database accepts only one allocation. An allocation conflict rolls back all changes for the failed request and returns `409 SEAT_CONFLICT` with the conflicting seats in `details.unavailableSeats`. The list is empty when MySQL aborts the transaction before Booking identifies a conflicting seat, so the client can refresh availability and retry. A deadlock rolls back and Booking retries the reservation up to three times in total. If every attempt deadlocks, or a lock wait times out, Booking returns `503 DEPENDENCY_UNAVAILABLE` because the seats may still be free.
 
-`GET /metrics` exposes `bookings_created_total` with results `success`, `seat_conflict`, `trip_not_bookable` and `error` alongside the shared HTTP metrics.
+Booking sweeps overdue unpaid holds every 30 seconds. Cancellation and expiry update the booking status and delete allocations by booking ID in one transaction. The booking and its seat history remain available, including when a different booking has already reclaimed the seats.
+
+Booking's internal `GET /metrics` exposes `bookings_created_total` with results `success`, `seat_conflict`, `trip_not_bookable` and `error`. It also exposes `booking_status_changes_total` with `to` labels `CONFIRMED`, `CANCELLED` and `EXPIRED`. The [issue #7](https://github.com/sonika-tang/Bus-Booking-Management-System-Microservices/issues/7) confirmation handler should increment `bookingStatusChanges.inc({ to: 'CONFIRMED' })` from `src/utils/serviceMetrics.js` after the first successful confirmation commits. The confirmation transaction should lock the booking row before checking its status and updating allocations so it serializes with cancellation and expiry.
 
 ## Run and test
 
@@ -42,7 +40,7 @@ npm.cmd --prefix services/booking-service run lint
 npm.cmd --prefix services/booking-service test -- --runInBand
 ```
 
-The Jest tests mock external dependencies. They cover validation, authentication, server-side pricing, request IDs, and the HTTP mapping for duplicate-key and deadlock errors.
+The Jest tests cover validation, authentication, server-side pricing, request IDs, duplicate-key and deadlock responses, the exact cancellation cutoff, the sweep interval, and counter behavior after a failed commit.
 
 For the team stack, configure the root `.env` and run `docker compose up --build -d booking-service`. A fresh Booking database loads the migration automatically. Apply it in place for an existing Booking database:
 
@@ -68,7 +66,23 @@ node services/booking-service/tests/mysql-integration.js
 
 To use a database on another port, set `$env:BOOKING_INTEGRATION_DB_PORT` first. The schema is read only when the container starts, so after a schema change, start a new container.
 
-The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes and a version 1 trip ID made by MySQL `UUID()`. It fires simultaneous requests for the same seat and checks for one `201`, one `409`, and one allocation. It also attempts `[14, 15]` when seat 14 is held, checks that the losing request leaves zero rows and that seat 15 remains free, and then verifies the database rejects a duplicate allocation made directly for a different booking. It also checks that expired allocations can be reclaimed and confirmed allocations stay unavailable.
+The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes and payment columns, a version 1 trip ID made by MySQL `UUID()`, simultaneous requests for the same seat, multi-seat rollback, and the database uniqueness constraint. It also checks history permissions and ordering, cancellation, expiry, seat reuse, and both counters on Booking's internal `/metrics`. It seeds confirmed bookings in the test database for the cancellation checks.
+
+To send these checks through a local gateway, point its Booking upstream to `127.0.0.1:3003` and set `BOOKING_INTEGRATION_GATEWAY_URL` to the gateway's base URL. The script starts its test Booking instance on port 3003 in this mode.
+
+## Run the 20-request gateway test
+
+Use a local test stack with a passenger login and a scheduled future trip. Find a free seat via `GET /api/bookings/trips/:tripId/availability` on the gateway. From the repository root, set the login's access token without the `Bearer` prefix, the trip UUID, and the free seat number.
+
+```powershell
+$env:GATEWAY_URL = 'http://127.0.0.1:8080' # Optional default
+$env:BOOKING_TOKEN = '<passenger access token>'
+$env:BOOKING_TRIP_ID = '<trip UUID>'
+$env:BOOKING_SEAT_NUMBER = '14'
+node scripts/double-booking-test.js
+```
+
+The script sends 20 simultaneous requests and passes only with one `201`, nineteen `409 SEAT_CONFLICT` responses, and zero `500` responses. It prints the winning booking ID. To rerun, select another free seat or cancel the winning hold with the same passenger token and confirm the seat is available.
 
 ## Try the Postman requests
 

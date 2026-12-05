@@ -17,7 +17,7 @@ async function main() {
   const dependencies = await startDependencies({ trips });
   Object.assign(process.env, {
     DB_HOST: '127.0.0.1',
-    DB_PORT: '33309',
+    DB_PORT: process.env.BOOKING_INTEGRATION_DB_PORT || '33309',
     DB_NAME: 'booking_integration',
     DB_USER: 'booking_test',
     DB_PASSWORD: 'booking-test-only',
@@ -82,6 +82,34 @@ async function main() {
         seats,
       );
     }
+
+    const indexes = await query(
+      `SELECT index_name, non_unique, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS columns
+       FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'bookings'
+       GROUP BY index_name, non_unique`,
+    );
+    const index = (name) => indexes.find((row) => (row.index_name ?? row.INDEX_NAME) === name);
+    for (const [name, columns, unique] of [
+      ['ix_bookings_user_created', 'user_id,created_at', false],
+      ['ix_bookings_trip', 'trip_id', false],
+      ['ix_bookings_status_hold', 'status,hold_expires_at', false],
+    ]) {
+      const row = index(name);
+      assert.ok(row, 'missing index ' + name);
+      assert.equal(row.columns, columns);
+      assert.equal(Number(row.non_unique ?? row.NON_UNIQUE), unique ? 0 : 1);
+    }
+    process.stdout.write('PASS bookings indexes for history, trip lists and the expiry sweep\n');
+
+    // MySQL UUID() is version 1: the format of Schedule's seeded trip IDs.
+    const [{ v1TripId }] = await query('SELECT UUID() AS v1TripId');
+    assert.equal(v1TripId[14], '1');
+    trips.set(v1TripId, trip(v1TripId));
+    assert.equal((await availability(v1TripId)).seatCapacity, 40);
+    const v1Booking = await createOk(v1TripId, [5]);
+    assert.equal(v1Booking.tripId, v1TripId);
+    assert.deepEqual((await availability(v1TripId)).unavailableSeats, [5]);
+    process.stdout.write('PASS version 1 trip IDs from MySQL UUID() are accepted\n');
 
     const raceTrip = addTrip();
     const responses = await Promise.all([create(raceTrip, [14]), create(raceTrip, [14], IDS.passengerB)]);

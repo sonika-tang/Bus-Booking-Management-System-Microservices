@@ -8,7 +8,7 @@
 
 | # | Decision | Proposed |
 |---|---|---|
-| 1 | ID format | UUID v4 strings |
+| 1 | ID format | UUID strings. New IDs are generated as UUID v4. Every service accepts any valid UUID version, because Schedule's seed data uses MySQL `UUID()`, which creates version 1 IDs. |
 | 2 | Currency | **KHR (Cambodian riel)**, whole riel only (no decimals), one currency for the whole system. *Agreed.* |
 | 3 | Seat numbers | Integers from `1` to `seatCapacity` |
 | 4 | Seat hold | 5 minutes. The payment QR expires at the same time. |
@@ -71,7 +71,7 @@
 | Item | Format |
 |---|---|
 | JSON fields | camelCase |
-| IDs | UUID |
+| IDs | UUID in the `8-4-4-4-12` hexadecimal form, for example `8d2e4b71-0c5a-4f3e-b6a9-1d7c3e5f9a20`. Generated as v4; any version is accepted (see decision 1). |
 | Times | `2026-12-05T01:00:00Z` |
 | Money | JSON integer in whole riel: `"totalAmount": 100000, "currency": "KHR"` (database type `INT UNSIGNED`) |
 | Booking reference | `BK-7F3K9Q` |

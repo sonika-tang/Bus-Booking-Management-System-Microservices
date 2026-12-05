@@ -66,7 +66,9 @@ When MySQL reports `ready for connections` on port 3306, stop following logs wit
 node services/booking-service/tests/mysql-integration.js
 ```
 
-The script starts Booking and HTTP doubles for Identity and Schedule. It fires simultaneous requests for the same seat and checks for one `201`, one `409`, and one allocation. It also attempts `[14, 15]` when seat 14 is held, checks that the losing request leaves zero rows and that seat 15 remains free, and then verifies the database rejects a duplicate allocation made directly for a different booking. It also checks that expired allocations can be reclaimed and confirmed allocations stay unavailable.
+To use a database on another port, set `$env:BOOKING_INTEGRATION_DB_PORT` first. The schema is read only when the container starts, so after a schema change, start a new container.
+
+The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes and a version 1 trip ID made by MySQL `UUID()`. It fires simultaneous requests for the same seat and checks for one `201`, one `409`, and one allocation. It also attempts `[14, 15]` when seat 14 is held, checks that the losing request leaves zero rows and that seat 15 remains free, and then verifies the database rejects a duplicate allocation made directly for a different booking. It also checks that expired allocations can be reclaimed and confirmed allocations stay unavailable.
 
 ## Try the Postman requests
 

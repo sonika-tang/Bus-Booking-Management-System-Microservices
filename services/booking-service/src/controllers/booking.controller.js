@@ -4,20 +4,23 @@ const config = require('../config');
 const bookings = require('../services/booking.service');
 const AppError = require('../utils/AppError');
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Any UUID version (contract decision 1): Schedule's seed data uses MySQL UUID(), which creates version 1 IDs.
+// Same pattern as Schedule's trip controller.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_MESSAGE = 'Must be a UUID.';
 const validTripId = (value) => typeof value === 'string' && UUID.test(value);
 const invalid = (details) => new AppError(400, 'VALIDATION_ERROR', 'Invalid input.', details);
 
 async function getAvailability(req, res) {
   const { tripId } = req.params;
-  if (!validTripId(tripId)) throw invalid({ tripId: 'Must be a UUID v4.' });
+  if (!validTripId(tripId)) throw invalid({ tripId: UUID_MESSAGE });
   res.json({ data: await bookings.getAvailability(tripId.toLowerCase(), req.id) });
 }
 
 async function createBooking(req, res) {
   const { tripId, seatNumbers } = req.body ?? {};
   const errors = {};
-  if (!validTripId(tripId)) errors.tripId = 'Must be a UUID v4.';
+  if (!validTripId(tripId)) errors.tripId = UUID_MESSAGE;
   const max = config.maxSeatsPerBooking;
   if (
     !Array.isArray(seatNumbers) ||

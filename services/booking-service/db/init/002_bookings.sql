@@ -16,7 +16,10 @@ CREATE TABLE IF NOT EXISTS bookings (
   created_at DATETIME(3) NOT NULL,
   confirmed_at DATETIME(3),
   cancelled_at DATETIME(3),
-  UNIQUE KEY uq_booking_reference (booking_reference)
+  UNIQUE KEY uq_booking_reference (booking_reference),
+  KEY ix_bookings_user_created (user_id, created_at),
+  KEY ix_bookings_trip (trip_id),
+  KEY ix_bookings_status_hold (status, hold_expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS booking_seats (

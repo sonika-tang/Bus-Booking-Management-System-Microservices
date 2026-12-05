@@ -119,6 +119,60 @@ it('reports every conflicting allocation and fails the transaction', async () =>
   });
 });
 
+describe('trip ID formats', () => {
+  // MySQL UUID() output (version 1), the format of every trip in Schedule's seed data.
+  const v1TripId = 'f8d372c9-f059-11f1-9bd6-2a6a3d31d8ea';
+  const malformed = [
+    'no',
+    '',
+    'f8d372c9f05911f19bd62a6a3d31d8ea',
+    'f8d372c9-f059-11f1-9bd6-2a6a3d31d8e',
+    'f8d372c9-f059-11f1-9bd6-2a6a3d31d8eaa',
+    'g8d372c9-f059-11f1-9bd6-2a6a3d31d8ea',
+    '{f8d372c9-f059-11f1-9bd6-2a6a3d31d8ea}',
+    ' f8d372c9-f059-11f1-9bd6-2a6a3d31d8ea',
+    'f8d372c9-f059-11f1-9bd6-2a6a3d31d8ea/x',
+  ];
+
+  it.each([
+    ['v1', v1TripId],
+    ['v4', tripId],
+  ])('accepts a %s trip ID for availability and creation', async (_version, id) => {
+    schedule.getTrip.mockResolvedValue({ status: 200, body: { data: trip(id) } });
+    const available = await request(app).get(url + '/trips/' + id + '/availability');
+    expect(available.status).toBe(200);
+    expect(available.body.data.tripId).toBe(id);
+    const created = await create({ tripId: id, seatNumbers: [3] });
+    expect(created.status).toBe(201);
+    expect(created.body.data.tripId).toBe(id);
+    expect(schedule.getTrip).toHaveBeenCalledWith(id, 'create-test-id');
+  });
+
+  it('normalises an upper-case v1 trip ID before calling Schedule', async () => {
+    schedule.getTrip.mockResolvedValue({ status: 200, body: { data: trip(v1TripId) } });
+    expect((await create({ tripId: v1TripId.toUpperCase(), seatNumbers: [3] })).status).toBe(201);
+    expect(schedule.getTrip).toHaveBeenCalledWith(v1TripId, 'create-test-id');
+  });
+
+  it.each(malformed)('rejects malformed trip ID %j without calling Schedule', async (id) => {
+    const created = await create({ tripId: id, seatNumbers: [3] });
+    expect(created.status).toBe(400);
+    expect(created.body.error.details).toEqual({ tripId: 'Must be a UUID.' });
+    if (id && !/[/\s{}]/.test(id)) {
+      const available = await request(app).get(url + '/trips/' + id + '/availability');
+      expect(available.status).toBe(400);
+      expect(available.body.error.details).toEqual({ tripId: 'Must be a UUID.' });
+    }
+    expect(schedule.getTrip).not.toHaveBeenCalled();
+  });
+
+  it('rejects a trip ID that is not a string', async () => {
+    const created = await create({ tripId: 12345, seatNumbers: [3] });
+    expect(created.status).toBe(400);
+    expect(created.body.error.details).toEqual({ tripId: 'Must be a UUID.' });
+  });
+});
+
 it.each(['ER_LOCK_DEADLOCK', 'ER_DUP_ENTRY'])('maps a transaction %s to HTTP 409', async (code) => {
   model.transaction.mockRejectedValue({ code });
   const response = await create();

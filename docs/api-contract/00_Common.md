@@ -51,7 +51,7 @@
 
 - **Header:** `Authorization: Bearer <token>`
 - **Token contents:** `{ "sub": "<userId>", "role": "PASSENGER" | "ADMIN", "iat": ..., "exp": ... }`
-- The admin account is seeded by Identity's migration. There is no admin sign-up.
+- The admin account is seeded by Identity at startup. There is no admin sign-up.
 - **Errors:** `401 UNAUTHORIZED` for a missing, invalid or expired token. `403 FORBIDDEN` for the wrong role.
 
 ## 5. Internal calls

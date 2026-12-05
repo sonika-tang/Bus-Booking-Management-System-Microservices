@@ -18,18 +18,46 @@
 ```text
 identity-service/
 ├── src/
-│   ├── config/        index.js (settings), env.js, db.js           provided
-│   ├── routes/        index.js                                     TODO: add auth, user and internal routes
-│   ├── controllers/   health.controller.js                         TODO: add your controllers
-│   ├── services/      business rules                               TODO: create
-│   ├── models/        SQL on identity_db                           TODO: create
-│   ├── middleware/    request ID, logging, auth, errors            shared
-│   ├── utils/         AppError, logger, metrics                    shared
-│   └── app.js, server.js                                           shared
-├── tests/             template.test.js (shared)                    TODO: add one test file per feature
-├── db/init/           001_init.sql                                 TODO: users table
-└── Dockerfile, package.json                                        provided
+│   ├── config/        index.js (settings), env.js, db.js               provided
+│   ├── routes/        auth.routes.js, user.routes.js, internal.routes.js, index.js
+│   ├── controllers/   auth.controller.js (validation), user.controller.js
+│   ├── services/      auth.service.js (bcrypt, JWT, admin seed), user.service.js (User object)
+│   ├── models/        user.model.js (SQL on identity_db)
+│   ├── jobs/          index.js: seeds the admin at startup (called by server.js)
+│   ├── middleware/    request ID, logging, auth, errors                shared
+│   ├── utils/         time.js (own); AppError, logger, metrics         shared
+│   └── app.js, server.js                                               shared
+├── tests/             auth, user, internal, seed, jobs + template.test.js (shared)
+├── db/init/           001_init.sql: users table
+└── Dockerfile, package.json                                            provided
 ```
+
+## Endpoints
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/api/auth/register` | Public | Always creates a `PASSENGER`; a `role` in the body is ignored |
+| POST | `/api/auth/login` | Public | `{ accessToken, tokenType: "Bearer", expiresIn, user }`; token `{ sub, role }`, HS256 |
+| GET | `/api/users/me` | Any role | |
+| GET | `/api/users/:userId` | ADMIN | P2 |
+| GET | `/internal/users/:userId` | `X-Internal-Key` | Booking copies `fullName` and `phone`. Unknown user → `404 User not found.` |
+
+**Validation (register):**
+- `fullName`: 1–255 characters
+- `email`: valid format, stored lowercase, unique without regard to case
+- `phone`: digits and spaces, optional leading `+`, at most 10 characters
+- `password`: 8 characters to 72 bytes (bcrypt's limit)
+
+Both limits fit within what Booking accepts (`fullName` ≤ 255, `phone` ≤ 32).
+
+## Admin account
+
+- **Created at startup** by `src/jobs/index.js` from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. It's created **only if that email isn't registered yet**, with up to 2 retries if the database isn't ready.
+- **Its profile** is `System Administrator` / `000000000`. Admins can't book, so the phone never reaches a ticket.
+- **Changing `ADMIN_PASSWORD` later doesn't update an existing admin.** To re-seed, reset the identity database:
+  `docker compose rm -sf identity-service identity-db && docker volume rm bus-booking_identity-db-data && docker compose up -d`
+
+**Dependency:** `bcryptjs` (pure JavaScript, so there's no native build on Alpine) hashes the passwords.
 
 ## Run and test
 
@@ -44,15 +72,15 @@ curl http://localhost:8080/health/identity
 
 ## Tasks (P1 first)
 
-- [ ] `users` table in `db/init/001_init.sql`
-- [ ] `POST /api/auth/register`: validate input, bcrypt-hash the password, `409 EMAIL_TAKEN`
-- [ ] `POST /api/auth/login`: issue the token exactly as the contract specifies:
+- [x] `users` table in `db/init/001_init.sql`
+- [x] `POST /api/auth/register`: validate input, bcrypt-hash the password, `409 EMAIL_TAKEN`
+- [x] `POST /api/auth/login`: issue the token exactly as the contract specifies:
   `jwt.sign({ sub: userId, role }, config.jwtSecret, { algorithm: 'HS256', expiresIn: config.jwtExpiresIn })`
-- [ ] `GET /api/users/me`
-- [ ] `GET /internal/users/:userId`. **Booking needs this by Day 2.**
-- [ ] Seed the admin at startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD`, if it doesn't exist yet
-- [ ] Tests and Postman requests (folder "01 Identity")
-- [ ] P2: `GET /api/users/:userId`
+- [x] `GET /api/users/me`
+- [x] `GET /internal/users/:userId`. **Booking needs this by Day 2.**
+- [x] Seed the admin at startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD`, if it doesn't exist yet
+- [x] Tests and Postman requests (`postman/identity.postman_collection.json`, folder "01 Identity")
+- [x] P2: `GET /api/users/:userId`
 
 ## Notes
 

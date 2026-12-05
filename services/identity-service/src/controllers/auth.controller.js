@@ -3,10 +3,10 @@
 const AppError = require('../utils/AppError');
 const authService = require('../services/auth.service');
 
-// Limits: fullName and phone match what Booking accepts (255 / 32).
+// Limits: fullName matches what Booking accepts (255). Phone is at most 10 characters (Booking accepts up to 32).
 // bcrypt ignores everything after 72 bytes, so longer passwords are refused instead of silently cut.
 const MAX_TEXT = 255;
-const MAX_PHONE = 32;
+const MAX_PHONE = 10;
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD_BYTES = 72;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

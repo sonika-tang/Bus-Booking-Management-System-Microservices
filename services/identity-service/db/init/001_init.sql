@@ -6,6 +6,7 @@
 -- Emails are stored lowercase by the service. utf8mb4_0900_ai_ci also compares them
 -- case-insensitively, so the unique key rejects 'Dara@x.com' when 'dara@x.com' exists.
 -- Column limits match what Booking accepts when it copies a passenger: full_name <= 255, phone <= 32.
+-- The API allows a phone of at most 10 characters; the column stays wider so it can grow without a migration.
 CREATE TABLE users (
   user_id       CHAR(36)                   NOT NULL,
   full_name     VARCHAR(255)               NOT NULL,

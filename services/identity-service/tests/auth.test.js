@@ -105,7 +105,7 @@ describe('POST /api/auth/register', () => {
     ['password over 72 bytes', { password: 'a'.repeat(73) }, 'password'],
     ['bad email', { email: 'not-an-email' }, 'email'],
     ['letters in phone', { phone: '012-ABC' }, 'phone'],
-    ['phone over 32 characters', { phone: '0'.repeat(33) }, 'phone'],
+    ['phone over 10 characters', { phone: '0'.repeat(11) }, 'phone'],
     ['name over 255 characters', { fullName: 'a'.repeat(256) }, 'fullName'],
     ['non-string email', { email: 123 }, 'email'],
     ['blank name', { fullName: '   ' }, 'fullName'],

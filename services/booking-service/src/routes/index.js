@@ -4,7 +4,9 @@
 // Use the full contract paths (/api/bookings/:bookingId): never mount a router under a prefix.
 
 const { Router } = require('express');
+const bookingRoutes = require('./booking.routes');
 
 const router = Router();
+router.use(bookingRoutes);
 
 module.exports = router;

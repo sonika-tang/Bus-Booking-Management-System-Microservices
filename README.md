@@ -26,6 +26,8 @@ The database guarantees a seat can't be booked twice. A booking is confirmed onl
 
 ## Architecture
 
+![Microservice architecture diagram](docs/micro_service_architecture_diagram.png)
+
 ```text
 Client (Postman now, web UI later)
    |

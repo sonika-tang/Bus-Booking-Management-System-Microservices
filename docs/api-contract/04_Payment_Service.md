@@ -29,10 +29,10 @@ Shared rules are in [00_Common.md](00_Common.md).
 **Response:** `201` with the Payment object, or `200` with the existing one (step 5). Only `bookingId` is read from the body.
 
 1. **Get the booking** from Booking with `GET /internal/bookings/:bookingId`. Its `userId` must match the token's `sub`, or the response is `404`.
-2. **Check it can be paid.** The booking must be `PENDING_PAYMENT` with an unexpired hold, or the response is `409 BOOKING_NOT_PAYABLE`.
+2. **Check it can be paid.** The booking must be `PENDING_PAYMENT` with an unexpired hold, or the response is `409 BOOKING_NOT_PAYABLE`. The hold is checked again just before the QR is made; if it has run out by then, the response is also `409` and no payment is stored.
 3. **Take the amount from the booking.** `amount` and `currency` come from the booking, **never from the client**.
-4. **Match the expiry to the hold.** `expiresAt` is the booking's `holdExpiresAt`.
-5. **Don't create duplicates.** If an unexpired `PENDING` payment already exists for this booking, return it (`200`). The database enforces this for simultaneous requests.
+4. **Match the expiry to the hold, at most 10 minutes.** `expiresAt` is the booking's `holdExpiresAt`, or 10 minutes after the payment is created if the hold is longer: NBC requires that "the QR code time-out shall not exceed 10 mins". The KHQR carries the same expiry.
+5. **Don't create duplicates.** If an unexpired `PENDING` payment already exists for this booking, return it (`200`). The database enforces this for simultaneous requests. With `PAYMENT_PROVIDER=bakong`, a pending `MOCK` payment is not returned: it becomes `EXPIRED` and a new `BAKONG` payment is created (`201`).
 
 If the booking already has a `PAID` payment, the response is `409 BOOKING_NOT_PAYABLE`, even when Booking hasn't been told about it yet. The passenger must not be charged twice.
 
@@ -64,7 +64,7 @@ If the booking already has a `PAID` payment, the response is `409 BOOKING_NOT_PA
 ```
 
 - `qrImage` is a PNG of `qrString`.
-- Times keep milliseconds, so `expiresAt` equals the booking's `holdExpiresAt` exactly.
+- Times keep milliseconds, so `expiresAt` equals the booking's `holdExpiresAt` exactly (when the hold is 10 minutes or less).
 
 The response from `check` also includes `bookingStatus`, for example `"CONFIRMED"`.
 
@@ -85,7 +85,7 @@ The client calls this about every 5 seconds until the status is `PAID`, `FAILED`
 
 `PENDING` → `PAID`, `FAILED` (Bakong reports a failure or the amount doesn't match) or `EXPIRED`.
 
-Each booking can have at most one `PENDING` payment and one `PAID` payment.
+Each booking can have at most one `PENDING` payment. It can have more than one `PAID` payment: if the passenger pays an old QR and then a new one, both are real money and both are recorded. Every `PAID` payment after the first gets `needsReconciliation = true`, and staff refund it by hand. The same bank transaction is never recorded twice.
 
 ## Adapter (`PAYMENT_PROVIDER=mock|bakong`)
 
@@ -100,6 +100,15 @@ checkStatus(md5) -> { result: "PAID" | "NOT_FOUND" | "FAILED", amount, currency,
   - `checkStatus` returns `PAID` only after `mock-pay` has been called.
   - Every response says `"provider": "MOCK"`.
 - The QR contains its creation time, so building it again gives a different MD5. The QR and its MD5 are stored once and never regenerated.
+
+**Bakong check API (for #9, from the NBC QR Payment Integration guide):** `POST {BAKONG_API_URL}/v1/check_transaction_by_md5`, headers `Authorization: Bearer <token>` and `Content-Type: application/json`, body `{ "md5": "..." }`.
+
+- `responseCode: 0` with `data { hash, fromAccountId, toAccountId, currency, amount, description }` is a success. `hash` is the transaction hash.
+- Failed and not found **both** return `responseCode: 1`, `errorCode: 1` and `data: null`; only `responseMessage` differs ("Transaction failed." / "Transaction could not be found..."). Treat anything that isn't clearly a failure as `NOT_FOUND`, so the payment is never marked `FAILED` by mistake.
+- The response has no payment time: `paidAt` is the time the success was first seen.
+- `amount` is a float: compare it with the stored amount as a number, and `currency` with the stored currency.
+- The NBC sample shows `toAccountId: "bridge_account@devb"`, not the merchant's account. Check what `toAccountId` contains with SIT credentials before requiring it to equal `BAKONG_ACCOUNT_ID`.
+- The token expires after 90 days; NBC emails a reminder 3 days before.
 
 ## Security
 

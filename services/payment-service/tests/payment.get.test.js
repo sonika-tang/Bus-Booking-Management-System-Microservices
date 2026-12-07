@@ -75,3 +75,19 @@ it('400 for an invalid ID, 401 without a token', async () => {
   expect((await get('no')).status).toBe(400);
   expect((await request(app).get(`/api/payments/${paymentId}`)).status).toBe(401);
 });
+
+// A screenshot or a frontend "success" is never proof: no endpoint accepts a status from the client.
+// Only the verification service (#9) may record a payment as PAID, after the provider confirms it.
+it.each([
+  ['patch', `/api/payments/${paymentId}`],
+  ['put', `/api/payments/${paymentId}`],
+  ['post', `/api/payments/${paymentId}/status`],
+  ['post', `/api/payments/${paymentId}/confirm`],
+])('no client can mark a payment PAID: %s %s answers 404 and changes nothing', async (method, path) => {
+  const call = request(app)[method](path);
+  const res = await call
+    .set('Authorization', `Bearer ${jwt.sign({ sub: userId, role: 'PASSENGER' }, config.jwtSecret)}`)
+    .send({ status: 'PAID', transactionHash: 'from-a-screenshot', paidAt: new Date().toISOString() });
+  expect(res.status).toBe(404);
+  expect(model.withBookingLock).not.toHaveBeenCalled();
+});

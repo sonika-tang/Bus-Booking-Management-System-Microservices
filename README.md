@@ -178,7 +178,10 @@ All settings live in a single `.env` file at the repo root. `docker-compose.yml`
 | `MYSQL_ROOT_PASSWORD`, `<SERVICE>_DB_USER`, `<SERVICE>_DB_PASSWORD` | One MySQL user per service database |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The seeded administrator account |
 | `SEAT_HOLD_MINUTES`, `MAX_SEATS_PER_BOOKING`, `CANCEL_CUTOFF_HOURS`, `CURRENCY` | Booking rules (defaults: 5 minutes, 5 seats, 2 hours, KHR) |
-| `PAYMENT_PROVIDER`, `BAKONG_API_URL`, `BAKONG_API_TOKEN`, `BAKONG_ACCOUNT_ID` | Payment provider (`mock` or `bakong`) and the Bakong credentials |
+| `PAYMENT_PROVIDER` | Payment provider: `mock` (default, local and demos) or `bakong` (real KHQR). With `bakong`, the five `BAKONG_*` values below are required and checked at startup; with `mock` they are ignored. |
+| `BAKONG_API_URL`, `BAKONG_API_TOKEN` | Bakong Open API address (an http(s) URL) and its token. **The token is secret**: server-side only, never in the frontend, logs, screenshots or GitHub. |
+| `BAKONG_ACCOUNT_ID` | The Bakong account that receives payments, like `name@bank` (at most 32 characters). Not secret: it is inside every KHQR. |
+| `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | Name and city shown in the passenger's banking app when they scan the KHQR. At most 25 and 15 characters (KHQR limits). |
 | `IMAGE_NAMESPACE`, `IMAGE_TAG` | Image names and tags, used for registry images on the VM |
 
 **Secrets:**

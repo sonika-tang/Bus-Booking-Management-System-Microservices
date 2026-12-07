@@ -4,3 +4,6 @@
 *.yaml
 *.json
 *.sql
+
+# The frontend has its own lint and format setup.
+frontend/

@@ -2,15 +2,18 @@
 # CI runs the same checks. Skip a hook only in an emergency: git commit --no-verify
 
 # Before each commit: format, then lint, the staged .js files. Fixes are added to the commit.
+# frontend/ is skipped: it has its own lint and format setup.
 pre-commit:
   jobs:
     - name: prettier
       glob: "*.js"
+      exclude: ["frontend/**"]
       run: npx --no-install prettier --write {staged_files}
       stage_fixed: true
 
     - name: eslint
       glob: "*.js"
+      exclude: ["frontend/**"]
       run: npx --no-install eslint --fix {staged_files}
       stage_fixed: true
 

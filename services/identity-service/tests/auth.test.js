@@ -75,6 +75,34 @@ describe('POST /api/auth/register', () => {
     });
   });
 
+  it.each([
+    ['+855 12 345 678', '85512345678'],
+    ['012 345 678', '012345678'],
+    ['12345678', '12345678'], // 8 digits: the minimum
+    ['+123 456 789 012 345', '123456789012345'], // 15 digits: the maximum
+  ])('accepts phone %p and stores it as %p', async (phone, stored) => {
+    userModel.create.mockResolvedValue();
+    userModel.findById.mockResolvedValue(row);
+
+    const res = await request(app)
+      .post(url)
+      .send({ ...validBody, phone });
+
+    expect(res.status).toBe(201);
+    expect(userModel.create.mock.calls[0][0].phone).toBe(stored);
+  });
+
+  it('keeps accents in the email: josé@x.com is not turned into jose@x.com', async () => {
+    userModel.create.mockResolvedValue();
+    userModel.findById.mockResolvedValue(row);
+
+    await request(app)
+      .post(url)
+      .send({ ...validBody, email: 'JOSÉ@Example.com' });
+
+    expect(userModel.create.mock.calls[0][0].email).toBe('josé@example.com');
+  });
+
   it('never returns the password or its hash', async () => {
     userModel.create.mockResolvedValue();
     userModel.findById.mockResolvedValue(row);
@@ -105,7 +133,10 @@ describe('POST /api/auth/register', () => {
     ['password over 72 bytes', { password: 'a'.repeat(73) }, 'password'],
     ['bad email', { email: 'not-an-email' }, 'email'],
     ['letters in phone', { phone: '012-ABC' }, 'phone'],
-    ['phone over 10 characters', { phone: '0'.repeat(11) }, 'phone'],
+    ['dashes in phone', { phone: '012-345-678' }, 'phone'],
+    ['phone of 7 digits', { phone: '0123456' }, 'phone'],
+    ['phone of 16 digits', { phone: '+855 1234 5678 90123' }, 'phone'],
+    ['phone with only + and spaces', { phone: '+ ' }, 'phone'],
     ['name over 255 characters', { fullName: 'a'.repeat(256) }, 'fullName'],
     ['non-string email', { email: 123 }, 'email'],
     ['blank name', { fullName: '   ' }, 'fullName'],
@@ -127,6 +158,21 @@ describe('POST /api/auth/register', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('EMAIL_TAKEN');
   });
+
+  // ADMIN_EMAIL is 'admin@test.local' in tests/setup-env.js.
+  it.each([['admin@test.local'], [' Admin@Test.LOCAL ']])(
+    '409 EMAIL_TAKEN for the admin email (%p), without touching the database',
+    async (email) => {
+      const res = await request(app)
+        .post(url)
+        .send({ ...validBody, email });
+
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('EMAIL_TAKEN');
+      expect(res.body.error.message).toBe('This email is already registered.');
+      expect(userModel.create).not.toHaveBeenCalled();
+    },
+  );
 
   it('500 INTERNAL_ERROR for an unexpected database error, without details', async () => {
     userModel.create.mockRejectedValue(

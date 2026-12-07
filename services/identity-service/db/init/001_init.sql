@@ -3,14 +3,15 @@
 -- All DATETIME values are UTC. The admin account is seeded at service startup (src/jobs/index.js),
 -- because a bcrypt hash of ADMIN_PASSWORD can't be made here.
 
--- Emails are stored lowercase by the service. utf8mb4_0900_ai_ci also compares them
--- case-insensitively, so the unique key rejects 'Dara@x.com' when 'dara@x.com' exists.
+-- email uses utf8mb4_bin: the unique key compares exact bytes, so 'josé@x.com' and 'jose@x.com' are
+-- different accounts (the table's utf8mb4_0900_ai_ci would treat them as one, being accent-insensitive).
+-- Letter case is handled by the service, which stores and looks up every email in lowercase.
 -- Column limits match what Booking accepts when it copies a passenger: full_name <= 255, phone <= 32.
--- The API allows a phone of at most 10 characters; the column stays wider so it can grow without a migration.
+-- The API stores a phone as 8–15 digits (spaces and + removed); the column stays wider so it can grow without a migration.
 CREATE TABLE users (
   user_id       CHAR(36)                   NOT NULL,
   full_name     VARCHAR(255)               NOT NULL,
-  email         VARCHAR(255)               NOT NULL,
+  email         VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
   phone         VARCHAR(32)                NOT NULL,
   password_hash CHAR(60)                   NOT NULL,
   role          ENUM('PASSENGER', 'ADMIN') NOT NULL DEFAULT 'PASSENGER',

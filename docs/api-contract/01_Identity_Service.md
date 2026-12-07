@@ -43,14 +43,14 @@ Shared rules are in [00_Common.md](00_Common.md).
 
 ## Rules
 
-- **Email** must be unique, without regard to letter case: it's stored lowercase. A duplicate returns `409 EMAIL_TAKEN`.
+- **Email** must be unique, without regard to letter case: it's stored lowercase. Accents count, so `josé@x.com` and `jose@x.com` are different emails. A duplicate returns `409 EMAIL_TAKEN`.
 - **Password** must be 8 characters to 72 bytes (bcrypt ignores anything longer). Store bcrypt hashes only, and never return or log passwords.
-- **Phone** is required, because Booking copies it onto the ticket: digits and spaces, optionally starting with `+`, at most 10 characters.
+- **Phone** is required, because Booking copies it onto the ticket: spaces and `+` are removed, then it must be 8–15 digits, and it's stored as those digits (`+855 12 345 678` is stored as `85512345678`).
 - **Full name** is required, 1–255 characters. Both limits fit within what Booking accepts when it copies a passenger (255 and 32).
 - **Role** can't be chosen: registration always creates a `PASSENGER`.
 - A wrong email or password at login returns `401 INVALID_CREDENTIALS`.
 - Tokens follow the format in [00_Common.md §4](00_Common.md). They're signed with `JWT_SECRET`, which every service shares.
-- Identity seeds the admin account at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, if that email isn't registered yet. An existing account is never changed.
+- Identity seeds the admin account at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, if that email isn't registered yet. An existing account is never changed. Registering with `ADMIN_EMAIL` returns `409 EMAIL_TAKEN`, even before the seed has run.
 
 ## Environment variables
 

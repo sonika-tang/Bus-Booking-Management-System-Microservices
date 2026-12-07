@@ -19,10 +19,17 @@ const DUMMY_HASH = bcrypt.hashSync('no-such-user-timing-equaliser', BCRYPT_ROUND
 const ADMIN_PROFILE = Object.freeze({ fullName: 'System Administrator', phone: '000000000' });
 
 const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+const emailTaken = () => new AppError(409, 'EMAIL_TAKEN', 'This email is already registered.');
 const isDuplicate = (err) => err.code === 'ER_DUP_ENTRY';
+const adminEmail = () => config.adminEmail.trim().toLowerCase();
 
 // Input is already validated and normalised (trimmed, email lowercase) by the controller.
 async function registerUser({ fullName, email, phone, password }, requestId) {
+  if (email === adminEmail()) {
+    logger.warn({ requestId }, 'Registration with the admin email refused');
+    throw emailTaken();
+  }
+
   const userId = crypto.randomUUID();
   const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
@@ -32,7 +39,7 @@ async function registerUser({ fullName, email, phone, password }, requestId) {
   } catch (err) {
     if (!isDuplicate(err)) throw err;
     logger.warn({ requestId }, 'Email already registered');
-    throw new AppError(409, 'EMAIL_TAKEN', 'This email is already registered.');
+    throw emailTaken();
   }
 
   logger.info({ requestId, userId }, 'User registered');
@@ -62,7 +69,7 @@ async function loginUser({ email, password }, requestId) {
 // Creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD if that email isn't registered yet.
 // Never updates an existing account. Returns true when it created the admin.
 async function seedAdmin() {
-  const email = config.adminEmail.trim().toLowerCase();
+  const email = adminEmail();
   const existing = await userModel.findByEmail(email);
   if (existing) {
     if (existing.role !== ROLES.ADMIN) logger.warn({ userId: existing.user_id }, 'Admin email belongs to a non-admin');

@@ -27,7 +27,7 @@ identity-service/
 │   ├── middleware/    request ID, logging, auth, errors                shared
 │   ├── utils/         time.js (own); AppError, logger, metrics         shared
 │   └── app.js, server.js                                               shared
-├── tests/             auth, user, internal, seed, jobs + template.test.js (shared)
+├── tests/             auth, user, internal, seed, jobs, schema + template.test.js (shared)
 ├── db/init/           001_init.sql: users table
 └── Dockerfile, package.json                                            provided
 ```
@@ -44,15 +44,16 @@ identity-service/
 
 **Validation (register):**
 - `fullName`: 1–255 characters
-- `email`: valid format, stored lowercase, unique without regard to case
-- `phone`: digits and spaces, optional leading `+`, at most 10 characters
+- `email`: valid format, stored lowercase, unique without regard to case; accents count (`josé@x.com` ≠ `jose@x.com`, column collation `utf8mb4_bin`)
+- `phone`: spaces and `+` removed, then 8–15 digits, stored as digits only (`+855 12 345 678` → `85512345678`)
 - `password`: 8 characters to 72 bytes (bcrypt's limit)
 
 Both limits fit within what Booking accepts (`fullName` ≤ 255, `phone` ≤ 32).
 
 ## Admin account
 
-- **Created at startup** by `src/jobs/index.js` from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. It's created **only if that email isn't registered yet**, with up to 2 retries if the database isn't ready.
+- **Created at startup** by `src/jobs/index.js` from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in `.env`. It's created **only if that email isn't registered yet**. If the database isn't ready, it retries after 2 s, 5 s and 10 s, then every 30 s until it works or the service stops. It never gives up, because without it there is no admin.
+- **The admin email is reserved.** Registering with `ADMIN_EMAIL` returns `409 EMAIL_TAKEN`, even before the seed has run. Otherwise a passenger could take it first and the seed would skip, leaving no admin.
 - **Its profile** is `System Administrator` / `000000000`. Admins can't book, so the phone never reaches a ticket.
 - **Changing `ADMIN_PASSWORD` later doesn't update an existing admin.** To re-seed, reset the identity database:
   `docker compose rm -sf identity-service identity-db && docker volume rm bus-booking_identity-db-data && docker compose up -d`

@@ -3,14 +3,15 @@
 const AppError = require('../utils/AppError');
 const authService = require('../services/auth.service');
 
-// Limits: fullName matches what Booking accepts (255). Phone is at most 10 characters (Booking accepts up to 32).
+// Limits: fullName matches what Booking accepts (255). A phone is stored as 8–15 digits (Booking accepts up to 32).
 // bcrypt ignores everything after 72 bytes, so longer passwords are refused instead of silently cut.
 const MAX_TEXT = 255;
-const MAX_PHONE = 10;
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD_BYTES = 72;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_PATTERN = /^\+?[0-9][0-9 ]*$/;
+// Spaces and + are only formatting: '+855 12 345 678' is stored as '85512345678'.
+const PHONE_FORMATTING = /[\s+]/g;
+const PHONE_DIGITS = /^\d{8,15}$/;
 
 // A trimmed string, or undefined for anything that isn't a non-empty string.
 function text(value) {
@@ -30,7 +31,7 @@ async function register(req, res) {
   const body = req.body ?? {};
   const fullName = text(body.fullName);
   const email = text(body.email)?.toLowerCase();
-  const phone = text(body.phone);
+  const phone = text(body.phone)?.replace(PHONE_FORMATTING, '');
   const { password } = body; // never trimmed
 
   const errors = {};
@@ -40,10 +41,8 @@ async function register(req, res) {
   if (!email) errors.email = 'Required.';
   else if (!validEmail(email)) errors.email = 'Must be a valid email address.';
 
-  if (!phone) errors.phone = 'Required.';
-  else if (phone.length > MAX_PHONE || !PHONE_PATTERN.test(phone)) {
-    errors.phone = `Must be digits and spaces, optionally starting with +, at most ${MAX_PHONE} characters.`;
-  }
+  if (phone === undefined) errors.phone = 'Required.';
+  else if (!PHONE_DIGITS.test(phone)) errors.phone = 'Must be 8 to 15 digits. Spaces and + are allowed.';
 
   if (typeof password !== 'string' || password.length === 0) errors.password = 'Required.';
   else if (password.length < MIN_PASSWORD) errors.password = `Must be at least ${MIN_PASSWORD} characters.`;

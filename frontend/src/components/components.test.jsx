@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { ErrorMessage } from './ErrorMessage.jsx';
 import { FormField } from './FormField.jsx';
+import { Notice } from './Notice.jsx';
+import { StatusBadge } from './StatusBadge.jsx';
 import { ApiError } from '../api/ApiError.js';
 
 const wrap = render;
@@ -122,5 +124,47 @@ describe('ConfirmDialog', () => {
   it('renders nothing when closed', () => {
     wrap(<ConfirmDialog open={false} title="Hidden" confirmLabel="Yes" onConfirm={() => {}} onCancel={() => {}} />);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('StatusBadge', () => {
+  it('labels booking statuses in words, with a decorative dot', () => {
+    wrap(<StatusBadge status="PENDING_PAYMENT" />);
+    const badge = screen.getByText('Pending payment');
+    expect(badge).toHaveClass('badge', 'badge--warning');
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('●');
+  });
+
+  it('uses each kind of status its own colours', () => {
+    wrap(
+      <>
+        <StatusBadge status="CANCELLED" />
+        <StatusBadge kind="trip" status="CANCELLED" />
+        <StatusBadge kind="payment" status="PENDING" />
+      </>,
+    );
+    const [booking, trip] = screen.getAllByText('Cancelled');
+    expect(booking).toHaveClass('badge--neutral');
+    expect(trip).toHaveClass('badge--danger');
+    expect(trip.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(screen.getByText('Waiting for payment')).toHaveClass('badge--info');
+  });
+
+  it('shows an unknown status as it is', () => {
+    wrap(<StatusBadge status="SOMETHING_NEW" />);
+    expect(screen.getByText('SOMETHING_NEW')).toHaveClass('badge--neutral');
+  });
+});
+
+describe('Notice', () => {
+  it('is a status message by default and an alert when it is a warning', () => {
+    wrap(
+      <>
+        <Notice title="Saved">All good.</Notice>
+        <Notice tone="warning" title="Careful" />
+      </>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('SavedAll good.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Careful');
   });
 });

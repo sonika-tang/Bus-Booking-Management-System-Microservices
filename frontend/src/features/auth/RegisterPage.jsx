@@ -8,6 +8,7 @@ import { AccountCreatedLoginError } from './errors.js';
 import { FormField } from '../../components/FormField.jsx';
 import { ErrorMessage } from '../../components/ErrorMessage.jsx';
 import { Notice } from '../../components/Notice.jsx';
+import { Icon } from '../../components/Icon.jsx';
 import { isApiError } from '../../api/ApiError.js';
 import { paths } from '../../app/paths.js';
 
@@ -125,7 +126,8 @@ export function RegisterPage() {
           )}
           {invalidCount > 0 && (
             <div ref={summaryRef} className="alert alert--error auth-summary" role="alert" tabIndex={-1}>
-              <p className="alert__title">
+              <Icon name="error" className="alert__icon" />
+              <p className="alert__title alert__content">
                 {invalidCount === 1
                   ? 'Please fix the field marked below.'
                   : `Please fix the ${invalidCount} fields marked below.`}

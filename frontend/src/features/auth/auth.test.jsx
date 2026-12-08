@@ -11,6 +11,11 @@ import { validateRegistration } from './validation.js';
 import { paths } from '../../app/paths.js';
 import { MOCK_TRIP_IDS } from '../../mocks/fixtures.js';
 
+/** The header's account name: avatar initials are decorative, "Logged in as" is for screen readers. */
+function findLoggedInAs(name) {
+  return screen.findByText((_, element) => element?.classList.contains('account__name') && element.textContent === `Logged in as ${name}`);
+}
+
 async function fillLogin(email, password) {
   await userEvent.type(await screen.findByLabelText('Email'), email);
   await userEvent.type(screen.getByLabelText('Password'), password);
@@ -36,14 +41,14 @@ describe('registration', () => {
     await userEvent.type(screen.getByLabelText('Confirm password'), 'secret-pass');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Logged in as Kem Sokha')).toBeInTheDocument();
+    expect(await findLoggedInAs('Kem Sokha')).toBeInTheDocument();
     expect(first.router.state.location.pathname).toBe('/');
     expect(getSession().user).toMatchObject({ email: 'sokha@example.com', phone: '85512345678', role: 'PASSENGER' });
 
     // A refresh: a brand-new app instance reads the stored session.
     first.unmount();
     renderApp('/bookings');
-    expect(await screen.findByText('Logged in as Kem Sokha')).toBeInTheDocument();
+    expect(await findLoggedInAs('Kem Sokha')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument();
   });
 
@@ -109,7 +114,7 @@ describe('registration', () => {
     // The account really exists: logging in now works.
     await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
-    expect(await screen.findByText('Logged in as Kem Sokha')).toBeInTheDocument();
+    expect(await findLoggedInAs('Kem Sokha')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/');
   });
 
@@ -220,14 +225,33 @@ describe('access control', () => {
   it('does not let a passenger open admin pages', async () => {
     signInAs('passenger');
     renderApp('/admin');
-    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: "You don't have access to this page" })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Admin dashboard' })).not.toBeInTheDocument();
   });
 
   it('does not let an admin open passenger-only pages', async () => {
     signInAs('admin');
     renderApp('/bookings');
-    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: "You don't have access to this page" })).toBeInTheDocument();
+    // My bookings and the admin login only make sense for a passenger.
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: 'My bookings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in as administrator' })).not.toBeInTheDocument();
+  });
+
+  it('lets a passenger on an admin page switch to the administrator account', async () => {
+    signInAs('passenger');
+    const { router } = renderApp('/admin/buses');
+    expect(await screen.findByText('403 · NO ACCESS')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'My bookings' })).toHaveAttribute('href', '/bookings');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Log in as administrator' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(getSession()).toBeNull();
+
+    await fillLogin('admin@example.com', 'admin12345');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/buses'));
   });
 
   it('sends a signed-out visitor to the login page', async () => {
@@ -263,7 +287,7 @@ describe('expired session', () => {
   it('returns to login when the token expires while the page is open', async () => {
     signInAs('passenger', { lifetimeSeconds: 1 });
     const { router } = renderApp('/');
-    expect(await screen.findByText('Logged in as Sok Dara')).toBeInTheDocument();
+    expect(await findLoggedInAs('Sok Dara')).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'), { timeout: 3000 });
     expect(router.state.location.state).toMatchObject({ expired: true, from: { pathname: '/' } });
   });

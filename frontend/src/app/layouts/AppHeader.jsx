@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router';
+import { Icon } from '../../components/Icon.jsx';
 import { paths } from '../paths.js';
 
 export function AppHeader({ links, variant = 'passenger', account }) {
@@ -7,12 +8,12 @@ export function AppHeader({ links, variant = 'passenger', account }) {
 
   return (
     <header className={`app-header app-header--${variant}`}>
-      <div className="app-header__inner container">
+      <div className="app-header__inner">
         <Link to={variant === 'admin' ? paths.admin() : paths.home()} className="brand">
-          <span className="brand__logo" aria-hidden="true">
-            🚌
+          <span className="brand__logo">
+            <Icon name="bus" size={20} />
           </span>
-          <span className="brand__name">Bus Booking</span>
+          <span className="brand__name">Domnaer</span>
           {variant === 'admin' && <span className="brand__tag">Administration</span>}
         </Link>
 
@@ -28,7 +29,7 @@ export function AppHeader({ links, variant = 'passenger', account }) {
         </button>
 
         <div id="main-navigation" className={open ? 'app-nav is-open' : 'app-nav'}>
-          <nav aria-label="Menu">
+          <nav aria-label="Main">
             <ul className="app-nav__links">
               {links.map((link) => (
                 <li key={link.to}>
@@ -39,9 +40,7 @@ export function AppHeader({ links, variant = 'passenger', account }) {
               ))}
             </ul>
           </nav>
-          <div className="app-nav__tools">
-            {account}
-          </div>
+          <div className="app-nav__tools">{account}</div>
         </div>
       </div>
     </header>

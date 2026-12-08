@@ -109,7 +109,7 @@ async function reserve(connection, draft) {
 
 const newIds = () => ({ bookingId: randomUUID(), bookingReference: newReference() });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-// The database could not finish the reservation. Says nothing about whether the seats are free.
+// The database could not finish the transaction. Says nothing about whether the seats are free.
 const bookingBusy = () => new AppError(503, 'DEPENDENCY_UNAVAILABLE', 'Booking is temporarily busy. Please try again.');
 
 async function reserveSeats(draft, requestId) {
@@ -206,6 +206,14 @@ async function getBooking(bookingId, { userId, role }) {
   return booking;
 }
 
+// Only the fields Payment needs: the passenger's name and phone stay in Booking.
+async function getInternalBooking(bookingId) {
+  const booking = await model.findBooking(bookingId);
+  if (!booking) throw bookingNotFound();
+  const { bookingReference, userId, status, totalAmount, currency, holdExpiresAt } = booking;
+  return { bookingId: booking.bookingId, bookingReference, userId, status, totalAmount, currency, holdExpiresAt };
+}
+
 async function cancelBooking(bookingId, userId) {
   const cancelled = await model.transaction(async (connection) => {
     const booking = await model.lockOwnedBooking(connection, bookingId, userId);
@@ -227,6 +235,54 @@ async function cancelBooking(bookingId, userId) {
   return cancelled;
 }
 
+function notPayableReason(booking, payment, now) {
+  if (booking.status === 'CONFIRMED') return 'paid_by_another_payment';
+  if (booking.status !== 'PENDING_PAYMENT') return 'status';
+  if (booking.hold_expires_at <= now) return 'hold_expired';
+  if (booking.total_amount !== payment.amount) return 'amount';
+  if (booking.currency !== payment.currency) return 'currency';
+  return null;
+}
+
+async function confirmPayment(bookingId, payment, requestId) {
+  const log = { requestId, bookingId, paymentId: payment.paymentId };
+  const notPayable = (reason) => {
+    logger.warn({ ...log, reason }, 'Payment result refused');
+    return new AppError(409, 'BOOKING_NOT_PAYABLE', 'This booking cannot be paid.');
+  };
+
+  let changed;
+  try {
+    changed = await model.transaction(async (connection) => {
+      // Cancellation and expiry take the same booking row lock first, so only one of the three can win.
+      const booking = await model.lockBookingForPayment(connection, bookingId);
+      if (!booking) throw bookingNotFound();
+      if (booking.status === 'CONFIRMED' && booking.payment_id === payment.paymentId) return false;
+
+      const now = await model.currentTime(connection);
+      const reason = notPayableReason(booking, payment, now);
+      if (reason) throw notPayable(reason);
+
+      // Creation reclaims expired seats without locking this booking, so count the seats that are really kept.
+      const kept = await model.confirmAllocations(connection, bookingId, now);
+      if (kept === 0 || kept !== booking.seat_count) throw notPayable('seats_released');
+      await model.setConfirmed(connection, bookingId, payment, now);
+      return true;
+    });
+  } catch (error) {
+    // uq_booking_payment: this payment already confirmed a different booking.
+    if (error.code === 'ER_DUP_ENTRY') throw notPayable('payment_used_by_another_booking');
+    if (['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(error.code)) {
+      // Nothing was saved. 503 tells Payment to send the same result again.
+      logger.error({ ...log, errorCode: error.code }, 'Booking confirmation could not get its locks');
+      throw bookingBusy();
+    }
+    throw error;
+  }
+  if (changed) bookingStatusChanges.inc({ to: 'CONFIRMED' });
+  return { bookingId, status: 'CONFIRMED' };
+}
+
 async function expireUnpaidBookings() {
   for (const bookingId of await model.findExpiredHoldIds()) {
     const expired = await model.transaction(async (connection) => {
@@ -245,6 +301,8 @@ module.exports = {
   listMyBookings,
   listTripBookings,
   getBooking,
+  getInternalBooking,
   cancelBooking,
+  confirmPayment,
   expireUnpaidBookings,
 };

@@ -1,7 +1,9 @@
+import { Icon } from './Icon.jsx';
+
 /** Title shown for each contract error code; the API's own message is shown under it. */
 const TITLES = {
   VALIDATION_ERROR: 'Please check the highlighted fields',
-  UNAUTHORIZED: 'Please sign in to continue',
+  UNAUTHORIZED: 'Please log in to continue',
   INVALID_CREDENTIALS: 'Incorrect email or password',
   FORBIDDEN: 'You do not have access to this',
   NOT_FOUND: 'Not found',
@@ -27,29 +29,30 @@ export function ErrorMessage({ error, title, onRetry, showFields = false, childr
   const fields = showFields ? fieldMessages(error.details) : [];
 
   return (
-    <div className="alert alert--error" role="alert">
-      <p className="alert__title">{heading}</p>
-      {error.message && error.message !== heading && <p className="alert__body">{error.message}</p>}
-      {fields.length > 0 && (
-        <ul className="alert__list">
-          {fields.map(([field, message]) => (
-            <li key={field}>
-              <strong>{field}</strong>: {message}
-            </li>
-          ))}
-        </ul>
-      )}
-      {children}
-      {(onRetry || error.requestId) && (
-        <div className="alert__footer">
-          {onRetry && (
+    // The request ID stays on the element for debugging (DevTools) but is not shown to passengers.
+    <div className="alert alert--error" role="alert" data-request-id={error.requestId ?? undefined}>
+      <Icon name="error" className="alert__icon" />
+      <div className="alert__content">
+        <p className="alert__title">{heading}</p>
+        {error.message && error.message !== heading && <p className="alert__body">{error.message}</p>}
+        {fields.length > 0 && (
+          <ul className="alert__list">
+            {fields.map(([field, message]) => (
+              <li key={field}>
+                <strong>{field}</strong>: {message}
+              </li>
+            ))}
+          </ul>
+        )}
+        {children}
+        {onRetry && (
+          <div className="alert__footer">
             <button type="button" className="button button--secondary button--small" onClick={onRetry}>
               Try again
             </button>
-          )}
-          {error.requestId && <small className="muted">{`Support reference: ${error.requestId}`}</small>}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

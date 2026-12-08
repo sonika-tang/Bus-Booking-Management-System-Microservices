@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { AuthContext } from './authContext.js';
+import { AccountCreatedLoginError } from './errors.js';
 import * as identity from '../../api/identity.js';
 import {
   clearSession,
@@ -61,7 +62,7 @@ export function AuthProvider({ children }) {
   });
   useEffect(() => verifyStoredSession(), []);
 
-  // Signing in or out in another tab applies here too.
+  // Logging in or out in another tab applies here too.
   useEffect(() => {
     const onStorage = (event) => {
       if (event.key !== SESSION_STORAGE_KEY) return;
@@ -82,7 +83,11 @@ export function AuthProvider({ children }) {
   const register = useCallback(
     async ({ fullName, email, phone, password }) => {
       await identity.register({ fullName, email, phone, password });
-      return login({ email, password });
+      try {
+        return await login({ email, password });
+      } catch (cause) {
+        throw new AccountCreatedLoginError(cause);
+      }
     },
     [login],
   );

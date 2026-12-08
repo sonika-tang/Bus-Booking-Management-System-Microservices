@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the gateway and all four services through the gateway, retrying for up to
+# Checks the gateway, all four services and the frontend through the gateway, retrying for up to
 # about 2 minutes. Exit code 0 = everything healthy. Used after every deployment.
 #
 #   bash infrastructure/scripts/healthcheck.sh                     # local: http://localhost:8080
@@ -8,7 +8,7 @@
 set -o pipefail
 
 BASE_URL="${1:-http://localhost:8080}"
-ENDPOINTS=(/health /health/identity /health/schedule /health/booking /health/payment)
+ENDPOINTS=(/health /health/identity /health/schedule /health/booking /health/payment /health/frontend)
 ATTEMPTS=24
 
 for attempt in $(seq 1 "$ATTEMPTS"); do

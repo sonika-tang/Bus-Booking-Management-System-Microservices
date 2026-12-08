@@ -1,5 +1,6 @@
-# Docker build: builds each service's image from its Dockerfile. Nothing is pushed:
-# publishing to the registry is a separate workflow (publish-images.yml, added by Member 5).
+# Docker build: builds each service's image, and the frontend's, from its Dockerfile. Nothing is pushed:
+# publishing to the registry is a separate workflow (publish-images.yml).
+# The frontend image runs `npm run build`, so a broken frontend build fails this check.
 
 name: Docker build
 
@@ -23,9 +24,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [identity, schedule, booking, payment]
+        include:
+          - { service: identity, context: services/identity-service }
+          - { service: schedule, context: services/schedule-service }
+          - { service: booking, context: services/booking-service }
+          - { service: payment, context: services/payment-service }
+          - { service: frontend, context: frontend }
     steps:
       - uses: actions/checkout@v4
 
       - name: Build bus-booking-${{ matrix.service }}
-        run: docker build --tag bus-booking-${{ matrix.service }}:${{ github.sha }} services/${{ matrix.service }}-service
+        run: docker build --tag bus-booking-${{ matrix.service }}:${{ github.sha }} ${{ matrix.context }}

@@ -1,4 +1,5 @@
-# Test: runs each service's unit tests (Jest + Supertest from the repo root). No database needed.
+# Test: runs each service's unit tests (Jest + Supertest from the repo root), and the frontend's
+# tests (Vitest). No database needed.
 
 name: Test
 
@@ -45,3 +46,25 @@ jobs:
       - name: Run unit tests
         working-directory: services/${{ matrix.service }}
         run: npm test -- --ci
+
+  # The frontend has its own tools (Vitest), so it is a separate job, like Frontend ESLint in lint.yml.
+  frontend-test:
+    name: Test (frontend)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend tests
+        run: npm test

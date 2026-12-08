@@ -85,4 +85,13 @@ GitHub repository secrets the CD workflow will need. Set them under **Settings �
 | Secret | Used for |
 |---|---|
 | `VM_HOST`, `VM_USER`, `VM_SSH_KEY` | SSH access to the VM. Create a dedicated deploy key; never use a personal key. |
+| `VM_SSH_KNOWN_HOSTS` | The VM's SSH host key, so the workflow refuses to connect to anything else. Get it with `ssh-keyscan <vm-public-ip>` and paste the whole output. |
+
+Optional repository **variable** (not a secret): `VM_APP_DIR`, the repo folder on the VM relative to the SSH user's home. Default: `bus-booking-management`.
+
+**Running `deploy.yml`:**
+
+- **Automatic:** a merge to `main` → "Publish images" → `deploy.yml` deploys that commit.
+- **Rollback:** Actions → **Deploy** → **Run workflow**, then enter the previous commit SHA. Its images must already be in the registry.
+- On the VM it checks out the same commit, writes the SHA to `IMAGE_TAG` in `.env`, recreates the gateway if `gateway/` changed, and runs `deploy.sh`. The workflow then checks the health endpoints again from outside the VM, through port 80.
 | `REGISTRY_USERNAME`, `REGISTRY_TOKEN` | Docker Hub only (an access token, not the password). GHCR uses `GITHUB_TOKEN`. |

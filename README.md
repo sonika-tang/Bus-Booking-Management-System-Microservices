@@ -29,10 +29,11 @@ The database guarantees a seat can't be booked twice. A booking is confirmed onl
 ![Microservice architecture diagram](docs/micro_service_architecture_diagram.png)
 
 ```text
-Client (Postman now, web UI later)
+Browser or Postman
    |
    v
 Nginx gateway (port 8080 locally, 80 on the VM)
+   |--> frontend         :80   (web app: everything that isn't /api or /health)
    |--> identity-service :3001 --- identity_db
    |--> schedule-service :3002 --- schedule_db
    |--> booking-service  :3003 --- booking_db      calls Identity and Schedule
@@ -48,7 +49,8 @@ Grafana reads both (port 3000)
 | Route & Schedule Service | Buses, seat capacity, routes, trips, fares (whole KHR), trip status | `schedule_db` |
 | Booking & Ticket Service | Seat availability, seat holds, bookings, cancellations, booking history | `booking_db` |
 | Payment Service | KHQR payment attempts, verification with Bakong, payment status | `payment_db` |
-| API gateway (Nginx) | The only public entry point. Routes by path prefix, adds `X-Request-Id`, blocks `/internal/*` and `/metrics` | None |
+| Frontend (React, served by Nginx) | The web app for passengers and admins. Static files only; it calls the API through the gateway. | None |
+| API gateway (Nginx) | The only public entry point. Routes by path prefix, sends everything else to the frontend, adds `X-Request-Id`, blocks `/internal/*` and `/metrics` | None |
 | Monitoring | Prometheus (metrics), Loki and Alloy (logs), Grafana (dashboards). Started with the `monitoring` profile. | None |
 
 **How the services fit together:**
@@ -85,7 +87,7 @@ bus-booking-management/
 ├── docs/                  API contract, team responsibilities, development guidelines, acceptance scenarios
 ├── scripts/               Development token generator and the shared-file consistency check
 ├── postman/               Team Postman collection (to be added)
-├── frontend/              Reserved for the web UI, built after the backend
+├── frontend/              Web app (React and Vite), served by Nginx behind the gateway
 ├── .github/workflows/     CI workflows, one per task
 ├── docker-compose.yml     Full stack: gateway, services, databases, monitoring profile
 ├── docker-compose.dev.yml Local-only override that publishes service and database ports on 127.0.0.1
@@ -140,15 +142,16 @@ The full stack, with four MySQL servers and the monitoring tools, needs about 4 
 
    ```bash
    docker compose ps                                     # every container should become "healthy"
-   bash infrastructure/scripts/healthcheck.sh            # checks the gateway and all four services
+   bash infrastructure/scripts/healthcheck.sh            # checks the gateway, all four services and the frontend
    ```
 
 5. **Use it.**
 
    | What | Address |
    |---|---|
-   | API gateway | http://localhost:8080 |
-   | Health of the gateway and of each service | http://localhost:8080/health, plus `/health/identity`, `/health/schedule`, `/health/booking`, `/health/payment` |
+   | Web app | http://localhost:8080 |
+   | API (through the gateway) | http://localhost:8080/api/... |
+   | Health of the gateway and of each service | http://localhost:8080/health, plus `/health/identity`, `/health/schedule`, `/health/booking`, `/health/payment`, `/health/frontend` |
    | Grafana (monitoring profile) | http://localhost:3000. Log in as `admin` with `GRAFANA_ADMIN_PASSWORD`; the dashboard is under **Bus Booking**. |
 
 6. **Stop it.**
@@ -234,11 +237,11 @@ The current tests cover the shared template: health checks, the error format, re
 
 | Area | What's configured |
 |---|---|
-| Containers | One Dockerfile per service (`node:24-alpine`, production dependencies only, non-root user) |
+| Containers | One Dockerfile per service (`node:24-alpine`, production dependencies only, non-root user). The frontend is built with Node and served by `nginx:1.28-alpine`. |
 | Orchestration | `docker-compose.yml`: health checks, startup order, one persistent volume per database, a private network per database, and a `monitoring` profile |
-| Gateway | Path-prefix routing to the Compose service names; runtime DNS, so a stopped service doesn't take the gateway down. See [gateway/README.md](gateway/README.md). |
-| CI | GitHub Actions on every pull request and push to `main`: **Lint**, **Test** (per service), **Format**, **Shared files**, **Docker build** (per service) |
-| Images | Pushed to GHCR after every merge to `main`: `ghcr.io/sonika-tang/bus-booking-<service>:<commit-sha>` |
+| Gateway | Path-prefix routing to the Compose service names, and `/` to the frontend; runtime DNS, so a stopped service doesn't take the gateway down. See [gateway/README.md](gateway/README.md). |
+| CI | GitHub Actions on every pull request and push to `main`: **Lint** (services and frontend), **Test** (per service, and the frontend), **Format**, **Shared files**, **Docker build** (per service, and the frontend) |
+| Images | Pushed to GHCR after every merge to `main`: `ghcr.io/sonika-tang/bus-booking-<service>:<commit-sha>`, where `<service>` is `identity`, `schedule`, `booking`, `payment` or `frontend` |
 | Deployment | Prepared for a single Ubuntu VM running the same Compose stack, with images pulled from a registry. Scripts and steps: [infrastructure/README.md](infrastructure/README.md). |
 | Monitoring | Prometheus scrapes `/metrics` on every service. Alloy ships the JSON logs to Loki. Grafana has a provisioned service-overview dashboard. See [monitoring/README.md](monitoring/README.md). |
 

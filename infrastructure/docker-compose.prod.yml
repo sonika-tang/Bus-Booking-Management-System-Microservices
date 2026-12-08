@@ -18,6 +18,8 @@ x-logging: &logging
 services:
   gateway:
     <<: *logging
+  frontend:
+    <<: *logging
   identity-service:
     <<: *logging
   schedule-service:

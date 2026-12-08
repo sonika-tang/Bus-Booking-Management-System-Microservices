@@ -31,8 +31,9 @@
 | Payment | `payment-service` | 3004 | `/api/payments/` | `payment_db` |
 
 - The Nginx gateway is the only public port (80). It passes the full path through without removing the prefix.
-- `/health/identity`, `/health/schedule`, `/health/booking` and `/health/payment` route to that service's `/health`.
+- `/health/identity`, `/health/schedule`, `/health/booking` and `/health/payment` route to that service's `/health`. `/health/frontend` routes to the frontend's `/healthz`.
 - `/internal/*` and `/metrics` are **not routed**. They're reachable only inside the Docker network.
+- Any other `/api/*` or `/health/*` path gets `404 NOT_FOUND` in the error format of §8. Every other path goes to the web app (`frontend`, Nginx on port 80), so the browser and the API share one origin and the services need no CORS.
 - Database ports are never published.
 
 ## 3. Who calls whom

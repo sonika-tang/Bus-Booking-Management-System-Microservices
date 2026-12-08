@@ -30,6 +30,7 @@ jobs:
       # Root tools only: --ignore-scripts skips installing the services and the Git hooks.
       - name: Install lint tools
         run: npm ci --ignore-scripts
+        working-directory: frontend
 
       - name: Run ESLint
         run: npm run lint

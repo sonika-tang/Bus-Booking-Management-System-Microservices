@@ -538,13 +538,13 @@
                             "listen": "test",
                             "script": {
                                 "exec": [
-                                    "const data = pm.response.json().data;",
+                                    "const trips = pm.response.json().data;",
                                     "pm.test('200 with the new trip', () => {",
                                     "  pm.response.to.have.status(200);",
-                                    "  pm.expect(data.map((t) => t.tripId)).to.include(pm.collectionVariables.get('tripId'));",
+                                    "  pm.expect(trips.map((t) => t.tripId)).to.include(pm.collectionVariables.get('tripId'));",
                                     "});",
                                     "pm.test('sorted by departure', () => {",
-                                    "  const times = data.map((t) => t.departureTime);",
+                                    "  const times = trips.map((t) => t.departureTime);",
                                     "  pm.expect(times).to.eql([...times].sort());",
                                     "});"
                                 ]

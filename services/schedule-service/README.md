@@ -48,9 +48,9 @@ curl "http://localhost:8080/api/schedule/trips/search?origin=Phnom%20Penh&destin
 - [x] `GET /internal/trips/:tripId` (returns the Trip object, any status). **Booking needs this by Day 2.**
 - [x] `GET /api/schedule/trips/search` (origin, destination and date are required; `400 VALIDATION_ERROR` otherwise)
 - [x] `GET /api/schedule/trips/:tripId`
-- [ ] Admin: create and list buses, create and list routes, create trip, cancel trip (`409 INVALID_STATUS_CHANGE`)
-- [ ] Tests and Postman requests (folder "02 Schedule")
-- [ ] P2: locations, admin trip list, bus and route updates
+- [x] Admin: create and list buses, create and list routes, create trip, cancel trip (`409 INVALID_STATUS_CHANGE`)
+- [x] Tests and Postman requests (folder "02 Schedule")
+- [x] P2: locations, admin trip list, bus and route updates
 
 ## Notes
 
@@ -63,6 +63,12 @@ curl "http://localhost:8080/api/schedule/trips/search?origin=Phnom%20Penh&destin
   Dates are computed from `UTC_TIMESTAMP()` when the database is first created. To get fresh dates: `docker compose down -v` (deletes **all** local databases).
 - **Locations:** `GET /api/schedule/locations` returns `{ "data": ["Battambang", "Kampot", ...] }`, the distinct cities on routes.
 - **Internal API:** `GET /internal/trips/:tripId` needs `X-Internal-Key`. 403 without it, 404 for an unknown trip. Not routed by the gateway: test it with `docker-compose.dev.yml` (port 3002).
+
+- **Admin endpoints** need an `ADMIN` token: 401 without a token, 403 for a passenger.
+  Until Identity's login exists, make a local test token signed with your `.env` `JWT_SECRET` (see the Postman "Admin" folder; put `adminToken` / `passengerToken` in a Postman environment, never in the collection file).
+- **Duplicates:** an existing plate number or route returns `400 VALIDATION_ERROR` (the contract has no 409 code for duplicates).
+- **Trip times** must be ISO 8601 with a timezone (`2026-12-05T01:00:00Z` or `+07:00`). Unknown `busId` / `routeId` → 400.
+- **Cancel:** `PATCH /api/schedule/trips/:tripId/status` with `{ "status": "CANCELLED" }`. Only `SCHEDULED` → `CANCELLED` is allowed; anything else → 409. A cancelled trip disappears from search but still appears in the admin list (`GET /api/schedule/trips?date=`).
 
 ## Done when
 

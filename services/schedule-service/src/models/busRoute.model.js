@@ -9,4 +9,22 @@ async function findCities() {
   return rows;
 }
 
-module.exports = { findCities };
+async function insert({ routeId, origin, destination }) {
+  await pool.query('INSERT INTO routes (route_id, origin, destination) VALUES (?, ?, ?)', [
+    routeId,
+    origin,
+    destination,
+  ]);
+}
+
+async function findById(routeId) {
+  const [rows] = await pool.query('SELECT * FROM routes WHERE route_id = ?', [routeId]);
+  return rows[0] || null;
+}
+
+async function findAll() {
+  const [rows] = await pool.query('SELECT * FROM routes ORDER BY origin, destination');
+  return rows;
+}
+
+module.exports = { findCities, insert, findById, findAll };

@@ -5,8 +5,10 @@
 
 const { Router } = require('express');
 const bookingRoutes = require('./booking.routes');
+const internalRoutes = require('./internal.routes');
 
 const router = Router();
 router.use(bookingRoutes);
+router.use(internalRoutes);
 
 module.exports = router;

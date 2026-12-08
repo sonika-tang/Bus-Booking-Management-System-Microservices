@@ -12,6 +12,8 @@ Booking runs on port 3003 and uses `booking_db` to store bookings, seat history,
 | `GET /api/bookings/:bookingId` | Owner or admin | `200` with the booking, or `404 NOT_FOUND` for a missing or inaccessible booking |
 | `GET /api/bookings/trips/:tripId` | Admin bearer token | `200` with all bookings for the trip |
 | `PATCH /api/bookings/:bookingId/cancel` | Owner | `200` with the cancelled booking, or `409 BOOKING_NOT_CANCELLABLE` when ineligible |
+| `GET /internal/bookings/:bookingId` | `X-Internal-Key` | `200` with `bookingId`, `bookingReference`, `userId`, `status`, `totalAmount`, `currency` and `holdExpiresAt` |
+| `POST /internal/bookings/:bookingId/payment-result` | `X-Internal-Key` | `200` with `bookingId` and `status: "CONFIRMED"`, or `409 BOOKING_NOT_PAYABLE` |
 
 Send a trip UUID and one to five unique seat numbers, for example `{ "tripId": "8d2e4b71-0c5a-4f3e-b6a9-1d7c3e5f9a20", "seatNumbers": [14, 15] }`. A seat must be within the trip's capacity. Booking multiplies Schedule's fare by the number of seats and reads the passenger ID from the token. Schedule supplies the trip via `GET /internal/trips/:tripId`. Identity supplies the passenger via `GET /internal/users/:userId`. Both calls forward `X-Request-Id` and use the shared internal key and three-second timeout.
 
@@ -27,7 +29,21 @@ MySQL enforces `UNIQUE (trip_id, seat_number)` on `seat_allocations`. If two req
 
 Booking sweeps overdue unpaid holds every 30 seconds. Cancellation and expiry update the booking status and delete allocations by booking ID in one transaction. The booking and its seat history remain available, including when a different booking has already reclaimed the seats.
 
-Booking's internal `GET /metrics` exposes `bookings_created_total` with results `success`, `seat_conflict`, `trip_not_bookable` and `error`. It also exposes `booking_status_changes_total` with `to` labels `CONFIRMED`, `CANCELLED` and `EXPIRED`. The [issue #7](https://github.com/sonika-tang/Bus-Booking-Management-System-Microservices/issues/7) confirmation handler should increment `bookingStatusChanges.inc({ to: 'CONFIRMED' })` from `src/utils/serviceMetrics.js` after the first successful confirmation commits. The confirmation transaction should lock the booking row before checking its status and updating allocations so it serializes with cancellation and expiry.
+Booking's internal `GET /metrics` exposes `bookings_created_total` with results `success`, `seat_conflict`, `trip_not_bookable` and `error`. It also exposes `booking_status_changes_total` with `to` labels `CONFIRMED`, `CANCELLED` and `EXPIRED`. Each status counter increments only after its change commits.
+
+## Payment results
+
+Payment calls the two internal endpoints. The gateway never routes them, and a missing or wrong key returns `403 FORBIDDEN`.
+
+A payment result has `paymentId`, `paymentReference`, `status: "PAID"`, `amount`, `currency`, `paidAt` and `transactionHash`. All are required, and an invalid field returns `400 VALIDATION_ERROR`. Booking stores the payment ID, reference and paid time. Payment keeps the transaction hash.
+
+Booking confirms in one transaction. It locks the booking row, which cancellation and expiry also lock first, and checks the status, hold, amount and currency. It then clears the hold deadline on the booking's seats. If any seat is no longer held, everything rolls back.
+
+| Response | When | Payment should |
+|---|---|---|
+| `200` | Confirmed now, or already confirmed by the same payment ID | Stop |
+| `409 BOOKING_NOT_PAYABLE` | Expired, cancelled, seats released, wrong amount or currency, confirmed by another payment, or the payment ID belongs to another booking | Flag for reconciliation |
+| `503 DEPENDENCY_UNAVAILABLE` | The database was busy and saved nothing | Send the same result again |
 
 ## Run and test
 
@@ -40,7 +56,7 @@ npm.cmd --prefix services/booking-service run lint
 npm.cmd --prefix services/booking-service test -- --runInBand
 ```
 
-The Jest tests cover validation, authentication, server-side pricing, request IDs, duplicate-key and deadlock responses, the exact cancellation cutoff, the sweep interval, and counter behavior after a failed commit.
+The Jest tests cover validation, authentication, server-side pricing, request IDs, duplicate-key and deadlock responses, the exact cancellation cutoff, the sweep interval, every response of the internal endpoints, and counter behavior after a failed commit.
 
 For the team stack, configure the root `.env` and run `docker compose up --build -d booking-service`. A fresh Booking database loads the migration automatically. Apply it in place for an existing Booking database:
 
@@ -66,7 +82,7 @@ node services/booking-service/tests/mysql-integration.js
 
 To use a database on another port, set `$env:BOOKING_INTEGRATION_DB_PORT` first. The schema is read only when the container starts, so after a schema change, start a new container.
 
-The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes and payment columns, a version 1 trip ID made by MySQL `UUID()`, simultaneous requests for the same seat, multi-seat rollback, and the database uniqueness constraint. It also checks history permissions and ordering, cancellation, expiry, seat reuse, and both counters on Booking's internal `/metrics`. It seeds confirmed bookings in the test database for the cancellation checks.
+The script starts Booking and HTTP doubles for Identity and Schedule. It checks the `bookings` indexes and payment columns, a version 1 trip ID made by MySQL `UUID()`, simultaneous requests for the same seat, multi-seat rollback, and the database uniqueness constraint. It also checks history permissions and ordering, cancellation, expiry, seat reuse, and both counters on Booking's internal `/metrics`. It checks the internal booking response against the stored row, repeated and refused payment results, and confirmation racing cancellation, expiry and seat reclamation. It seeds confirmed bookings in the test database for the cancellation checks.
 
 To send these checks through a local gateway, point its Booking upstream to `127.0.0.1:3003` and set `BOOKING_INTEGRATION_GATEWAY_URL` to the gateway's base URL. The script starts its test Booking instance on port 3003 in this mode.
 

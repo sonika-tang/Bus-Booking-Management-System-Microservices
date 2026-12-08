@@ -171,6 +171,33 @@ async function setCancelled(connection, bookingId, cancelledAt) {
   ]);
 }
 
+async function lockBookingForPayment(connection, bookingId) {
+  const [[booking]] = await connection.execute(
+    `SELECT status, hold_expires_at, total_amount, currency, payment_id,
+       (SELECT COUNT(*) FROM booking_seats s WHERE s.booking_id = b.booking_id) AS seat_count
+     FROM bookings b WHERE booking_id = ? FOR UPDATE`,
+    [bookingId],
+  );
+  return booking;
+}
+
+// Returns how many seats were kept. A hold that expired or was reclaimed by another booking is not counted.
+async function confirmAllocations(connection, bookingId, now) {
+  const [result] = await connection.execute(
+    'UPDATE seat_allocations SET hold_expires_at = NULL WHERE booking_id = ? AND hold_expires_at > ?',
+    [bookingId, now],
+  );
+  return result.affectedRows;
+}
+
+async function setConfirmed(connection, bookingId, { paymentId, paymentReference, paidAt }, confirmedAt) {
+  await connection.execute(
+    `UPDATE bookings SET status = 'CONFIRMED', confirmed_at = ?, payment_id = ?, payment_reference = ?, paid_at = ?
+     WHERE booking_id = ?`,
+    [confirmedAt, paymentId, paymentReference, paidAt, bookingId],
+  );
+}
+
 async function findExpiredHoldIds() {
   const [rows] = await pool.execute(
     "SELECT booking_id FROM bookings WHERE status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3)",
@@ -203,6 +230,9 @@ module.exports = {
   findBooking,
   lockOwnedBooking,
   setCancelled,
+  lockBookingForPayment,
+  confirmAllocations,
+  setConfirmed,
   findExpiredHoldIds,
   setExpiredIfDue,
   releaseAllocations,

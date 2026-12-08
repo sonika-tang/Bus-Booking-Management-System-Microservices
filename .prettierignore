@@ -4,3 +4,6 @@
 *.yaml
 *.json
 *.sql
+
+# Frontend build output
+frontend/dist/

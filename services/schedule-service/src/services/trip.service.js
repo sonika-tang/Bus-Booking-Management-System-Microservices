@@ -42,7 +42,15 @@ async function createTrip({ busId, routeId, departureTime, arrivalTime, fare }) 
   if (Object.keys(errors).length > 0) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid input.', errors);
 
   const tripId = randomUUID();
-  await tripModel.insert({ tripId, busId, routeId, departureTime, arrivalTime, fare });
+  try {
+    await tripModel.insert({ tripId, busId, routeId, departureTime, arrivalTime, fare });
+  } catch (err) {
+    // Database rule: arrival_time > departure_time (fare > 0 is already checked by the controller).
+    if (err.code === 'ER_CHECK_CONSTRAINT_VIOLATED') {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid input.', { arrivalTime: 'Must be after departureTime.' });
+    }
+    throw err;
+  }
   return getTrip(tripId);
 }
 

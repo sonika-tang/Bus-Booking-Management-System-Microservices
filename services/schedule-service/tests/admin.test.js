@@ -38,6 +38,8 @@ const tripRow = (status = 'SCHEDULED') => ({
   seat_capacity: 40,
 });
 const duplicateError = () => Object.assign(new Error('Duplicate entry'), { code: 'ER_DUP_ENTRY' });
+const checkError = () =>
+  Object.assign(new Error('Check constraint is violated.'), { code: 'ER_CHECK_CONSTRAINT_VIOLATED' });
 const hoursFromNow = (hours) => new Date(Date.now() + hours * 3600e3).toISOString();
 
 beforeEach(() => jest.resetAllMocks());
@@ -126,6 +128,16 @@ describe('routes', () => {
     expect(res.body.error.details).toHaveProperty('route');
   });
 
+  it('POST 400: same city with an accent, refused by the database', async () => {
+    busRouteModel.insert.mockRejectedValue(checkError());
+    const res = await request(app)
+      .post('/api/schedule/routes')
+      .set(admin)
+      .send({ origin: 'Kampot', destination: 'Kampöt' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toEqual({ destination: 'Origin and destination must be different.' });
+  });
+
   it('GET 200: lists routes', async () => {
     busRouteModel.findAll.mockResolvedValue([routeRow]);
     const res = await request(app).get('/api/schedule/routes').set(admin);
@@ -183,6 +195,56 @@ describe('POST /api/schedule/trips', () => {
       .send({ ...validBody(), departureTime: '2030-12-05T08:00:00', arrivalTime: undefined });
     expect(res.status).toBe(400);
     expect(res.body.error.details).toHaveProperty('departureTime');
+  });
+
+  it.each([
+    ['2030-02-30T01:00:00Z'],
+    ['2030-13-01T01:00:00Z'],
+    ['2030-12-05T24:00:00Z'],
+    ['2030-12-05T01:60:00Z'],
+    ['2030-12-05T01:00:60Z'],
+    ['2030-12-05T01:00:00+15:00'],
+  ])('400: impossible date or time %s is rejected', async (departureTime) => {
+    const res = await request(app)
+      .post('/api/schedule/trips')
+      .set(admin)
+      .send({ ...validBody(), departureTime, arrivalTime: undefined });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toHaveProperty('departureTime');
+    expect(tripModel.insert).not.toHaveBeenCalled();
+  });
+
+  it('400: arrival less than a second after departure', async () => {
+    const res = await request(app)
+      .post('/api/schedule/trips')
+      .set(admin)
+      .send({ ...validBody(), departureTime: '2030-12-05T01:00:00.000Z', arrivalTime: '2030-12-05T01:00:00.400Z' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toEqual({ arrivalTime: 'Must be after departureTime.' });
+    expect(tripModel.insert).not.toHaveBeenCalled();
+  });
+
+  it('201: milliseconds are dropped before saving', async () => {
+    busModel.findById.mockResolvedValue(busRow);
+    busRouteModel.findById.mockResolvedValue(routeRow);
+    tripModel.findById.mockResolvedValue(tripRow());
+    const res = await request(app)
+      .post('/api/schedule/trips')
+      .set(admin)
+      .send({ ...validBody(), departureTime: '2030-12-05T01:00:00.900Z', arrivalTime: '2030-12-05T07:00:00.900Z' });
+    expect(res.status).toBe(201);
+    const saved = tripModel.insert.mock.calls[0][0];
+    expect(saved.departureTime.toISOString()).toBe('2030-12-05T01:00:00.000Z');
+    expect(saved.arrivalTime.toISOString()).toBe('2030-12-05T07:00:00.000Z');
+  });
+
+  it('400: database check failure is not a 500', async () => {
+    busModel.findById.mockResolvedValue(busRow);
+    busRouteModel.findById.mockResolvedValue(routeRow);
+    tripModel.insert.mockRejectedValue(checkError());
+    const res = await request(app).post('/api/schedule/trips').set(admin).send(validBody());
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toHaveProperty('arrivalTime');
   });
 
   it('400: unknown bus or route', async () => {

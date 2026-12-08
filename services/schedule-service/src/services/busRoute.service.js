@@ -17,6 +17,12 @@ async function createRoute({ origin, destination }) {
     if (err.code === 'ER_DUP_ENTRY') {
       throw new AppError(400, 'VALIDATION_ERROR', 'Invalid input.', { route: 'This route already exists.' });
     }
+    // origin <> destination is checked in the database too, which also treats 'Kampot' and 'Kampöt' as equal.
+    if (err.code === 'ER_CHECK_CONSTRAINT_VIOLATED') {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid input.', {
+        destination: 'Origin and destination must be different.',
+      });
+    }
     throw err;
   }
   return { routeId, origin, destination };

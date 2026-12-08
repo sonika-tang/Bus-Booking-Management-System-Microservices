@@ -154,6 +154,27 @@ describe('registration', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
     expect(await screen.findByText('Must be at most 255 characters.')).toBeInTheDocument();
   });
+
+  it('shows a local phone example and toggles each password field on its own', async () => {
+    renderApp('/register');
+    expect(await screen.findByLabelText('Phone number')).toHaveAttribute('placeholder', '012 345 678');
+    const password = screen.getByLabelText('Password');
+    const confirm = screen.getByLabelText('Confirm password');
+    const showPassword = screen.getByRole('button', { name: 'Show password' });
+    const showConfirm = screen.getByRole('button', { name: 'Show confirm password' });
+    expect(showPassword).toHaveAttribute('type', 'button');
+    expect(showConfirm).toHaveAttribute('type', 'button');
+
+    await userEvent.click(showPassword);
+    expect(password).toHaveAttribute('type', 'text');
+    expect(confirm).toHaveAttribute('type', 'password');
+
+    await userEvent.click(showConfirm);
+    await userEvent.click(showPassword);
+    expect(password).toHaveAttribute('type', 'password');
+    expect(confirm).toHaveAttribute('type', 'text');
+    expect(showConfirm).toHaveAttribute('aria-pressed', 'true');
+  });
 });
 
 describe('login', () => {
@@ -290,6 +311,34 @@ describe('expired session', () => {
     expect(await findLoggedInAs('Sok Dara')).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'), { timeout: 3000 });
     expect(router.state.location.state).toMatchObject({ expired: true, from: { pathname: '/' } });
+  });
+});
+
+describe('server errors', () => {
+  const failWith500 = () =>
+    HttpResponse.json(
+      { error: { code: 'INTERNAL_ERROR', message: 'Something broke on our side.', requestId: '83084d6d1962bd780bfd7dbcc6f69624' } },
+      { status: 500 },
+    );
+
+  it('shows a friendly login error without the support reference', async () => {
+    server.use(http.post('*/api/auth/login', failWith500));
+    renderApp('/login');
+    await fillLogin('dara@example.com', 'password123');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Unexpected server error');
+    expect(alert).not.toHaveTextContent(/support reference|83084d6d/i);
+    expect(alert).toHaveAttribute('data-request-id', '83084d6d1962bd780bfd7dbcc6f69624');
+  });
+
+  it('shows a friendly registration error without the support reference', async () => {
+    server.use(http.post('*/api/auth/register', failWith500));
+    renderApp('/register');
+    await fillRegistration();
+    const alert = await screen.findByText('Unexpected server error');
+    const box = alert.closest('[role="alert"]');
+    expect(box).not.toHaveTextContent(/support reference|83084d6d/i);
+    expect(box).toHaveAttribute('data-request-id', '83084d6d1962bd780bfd7dbcc6f69624');
   });
 });
 

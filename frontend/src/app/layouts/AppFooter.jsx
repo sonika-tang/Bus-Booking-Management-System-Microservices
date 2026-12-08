@@ -1,8 +1,11 @@
 import { Link } from 'react-router';
 import { paths } from '../paths.js';
+import { useAuth } from '../../features/auth/useAuth.js';
+import { ROLES } from '../../features/auth/roles.js';
 
 // Text and contact details as in the Domnaer prototype. Its Help link is added when the Help page exists.
 export function AppFooter() {
+  const { user } = useAuth();
   return (
     <footer className="app-footer">
       <div className="app-footer__inner">
@@ -19,9 +22,11 @@ export function AppFooter() {
             <li>
               <Link to={paths.tripSearch()}>Search Trips</Link>
             </li>
-            <li>
-              <Link to={paths.bookings()}>My Bookings</Link>
-            </li>
+            {user?.role === ROLES.PASSENGER && (
+              <li>
+                <Link to={paths.bookings()}>My Bookings</Link>
+              </li>
+            )}
           </ul>
         </nav>
         <div className="app-footer__column">

@@ -29,7 +29,8 @@ export function ErrorMessage({ error, title, onRetry, showFields = false, childr
   const fields = showFields ? fieldMessages(error.details) : [];
 
   return (
-    <div className="alert alert--error" role="alert">
+    // The request ID stays on the element for debugging (DevTools) but is not shown to passengers.
+    <div className="alert alert--error" role="alert" data-request-id={error.requestId ?? undefined}>
       <Icon name="error" className="alert__icon" />
       <div className="alert__content">
         <p className="alert__title">{heading}</p>
@@ -44,14 +45,11 @@ export function ErrorMessage({ error, title, onRetry, showFields = false, childr
           </ul>
         )}
         {children}
-        {(onRetry || error.requestId) && (
+        {onRetry && (
           <div className="alert__footer">
-            {onRetry && (
-              <button type="button" className="button button--secondary button--small" onClick={onRetry}>
-                Try again
-              </button>
-            )}
-            {error.requestId && <small className="muted">{`Support reference: ${error.requestId}`}</small>}
+            <button type="button" className="button button--secondary button--small" onClick={onRetry}>
+              Try again
+            </button>
           </div>
         )}
       </div>

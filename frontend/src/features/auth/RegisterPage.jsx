@@ -143,7 +143,7 @@ export function RegisterPage() {
               type: 'tel',
               autoComplete: 'tel',
               inputMode: 'tel',
-              placeholder: '012 345 678 or +855 12 345 678',
+              placeholder: '012 345 678',
               hint: 'Used on your ticket. 8 to 15 digits.',
             })}
             <div className="auth-form__row">

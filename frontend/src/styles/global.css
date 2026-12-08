@@ -937,6 +937,12 @@ img {
   padding-right: 3rem;
 }
 
+/* Edge adds its own eye to password inputs: hide it so only ours shows. */
+.field__control .field__input::-ms-reveal,
+.field__control .field__input::-ms-clear {
+  display: none;
+}
+
 .field__reveal {
   position: absolute;
   top: 50%;

@@ -69,8 +69,23 @@ describe('app shell', () => {
     const footer = await screen.findByRole('contentinfo');
     const links = within(footer).getByRole('navigation', { name: 'Links' });
     expect(within(links).getByRole('link', { name: 'Search Trips' })).toHaveAttribute('href', '/trips');
-    expect(within(links).getByRole('link', { name: 'My Bookings' })).toHaveAttribute('href', '/bookings');
+    expect(within(links).queryByRole('link', { name: 'My Bookings' })).not.toBeInTheDocument();
     expect(within(footer).getByText('support@domnaer.example')).toBeInTheDocument();
+  });
+
+  it('links passengers, and only passengers, to My Bookings in the footer', async () => {
+    signInAs('passenger');
+    const { unmount } = renderApp('/');
+    let links = within(await screen.findByRole('contentinfo')).getByRole('navigation', { name: 'Links' });
+    expect(within(links).getByRole('link', { name: 'Search Trips' })).toHaveAttribute('href', '/trips');
+    expect(within(links).getByRole('link', { name: 'My Bookings' })).toHaveAttribute('href', '/bookings');
+    unmount();
+
+    signInAs('admin');
+    renderApp('/admin/buses');
+    links = within(await screen.findByRole('contentinfo')).getByRole('navigation', { name: 'Links' });
+    expect(within(links).getByRole('link', { name: 'Search Trips' })).toHaveAttribute('href', '/trips');
+    expect(within(links).queryByRole('link', { name: 'My Bookings' })).not.toBeInTheDocument();
   });
 
   it.each([

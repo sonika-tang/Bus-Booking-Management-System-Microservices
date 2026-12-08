@@ -11,7 +11,7 @@ import { ApiError } from '../api/ApiError.js';
 const wrap = render;
 
 describe('ErrorMessage', () => {
-  it('shows the error-code title, the API message and the request ID', () => {
+  it('shows the error-code title and the API message, keeping the request ID out of sight', () => {
     const error = new ApiError({
       status: 409,
       code: 'BOOKING_NOT_CANCELLABLE',
@@ -22,7 +22,9 @@ describe('ErrorMessage', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('This booking cannot be cancelled');
     expect(alert).toHaveTextContent('This booking cannot be cancelled.');
-    expect(alert).toHaveTextContent('req-42');
+    expect(alert).not.toHaveTextContent('req-42');
+    expect(alert).not.toHaveTextContent(/support reference/i);
+    expect(alert).toHaveAttribute('data-request-id', 'req-42');
   });
 
   it('lists validation fields when asked', () => {

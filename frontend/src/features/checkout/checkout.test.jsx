@@ -22,12 +22,12 @@ describe('checkout link', () => {
     expect(parse('seats=1')).toBeNull();
   });
 
-  it('asks a signed-out visitor to sign in first and comes back', async () => {
+  it('asks a logged-out visitor to log in first and comes back', async () => {
     const { router } = renderApp(paths.checkout(TRIP, [14, 15]));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
     await userEvent.type(screen.getByLabelText('Email'), 'dara@example.com');
     await userEvent.type(screen.getByLabelText('Password'), 'password123');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
     expect(await screen.findByRole('heading', { name: 'Review your booking' })).toBeInTheDocument();
     expect(router.state.location.search).toBe(`?tripId=${TRIP}&seats=14,15`);
   });

@@ -6,17 +6,28 @@ import { server } from '../../mocks/node.js';
 import { renderApp } from '../../test/renderApp.jsx';
 import { signInAs } from '../../test/auth.js';
 import { getSession } from '../../api/session.js';
-import { redirectAfterLogin } from './roles.js';
+import { isBookingContinuation, redirectAfterLogin } from './roles.js';
 import { validateRegistration } from './validation.js';
+import { paths } from '../../app/paths.js';
+import { MOCK_TRIP_IDS } from '../../mocks/fixtures.js';
 
 async function fillLogin(email, password) {
   await userEvent.type(await screen.findByLabelText('Email'), email);
   await userEvent.type(screen.getByLabelText('Password'), password);
-  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+}
+
+async function fillRegistration({ fullName = 'Kem Sokha', email = 'sokha@example.com', phone = '012345678', password = 'secret-pass' } = {}) {
+  await userEvent.type(await screen.findByLabelText('Full name'), fullName);
+  await userEvent.type(screen.getByLabelText('Email'), email);
+  await userEvent.type(screen.getByLabelText('Phone number'), phone);
+  await userEvent.type(screen.getByLabelText('Password'), password);
+  await userEvent.type(screen.getByLabelText('Confirm password'), password);
+  await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 }
 
 describe('registration', () => {
-  it('registers, signs in, and stays signed in after a refresh', async () => {
+  it('registers, logs in, and stays logged in after a refresh', async () => {
     const first = renderApp('/register');
     await userEvent.type(await screen.findByLabelText('Full name'), 'Kem Sokha');
     await userEvent.type(screen.getByLabelText('Email'), 'Sokha@Example.com');
@@ -25,14 +36,14 @@ describe('registration', () => {
     await userEvent.type(screen.getByLabelText('Confirm password'), 'secret-pass');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Signed in as Kem Sokha')).toBeInTheDocument();
+    expect(await screen.findByText('Logged in as Kem Sokha')).toBeInTheDocument();
     expect(first.router.state.location.pathname).toBe('/');
     expect(getSession().user).toMatchObject({ email: 'sokha@example.com', phone: '85512345678', role: 'PASSENGER' });
 
     // A refresh: a brand-new app instance reads the stored session.
     first.unmount();
     renderApp('/bookings');
-    expect(await screen.findByText('Signed in as Kem Sokha')).toBeInTheDocument();
+    expect(await screen.findByText('Logged in as Kem Sokha')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'My bookings' })).toBeInTheDocument();
   });
 
@@ -47,17 +58,71 @@ describe('registration', () => {
     expect(getSession()).toBeNull();
   });
 
-  it('shows EMAIL_TAKEN from the API on the email field', async () => {
-    renderApp('/register');
-    await userEvent.type(await screen.findByLabelText('Full name'), 'Sok Dara');
-    await userEvent.type(screen.getByLabelText('Email'), 'dara@example.com');
-    await userEvent.type(screen.getByLabelText('Phone number'), '012345678');
-    await userEvent.type(screen.getByLabelText('Password'), 'password123');
-    await userEvent.type(screen.getByLabelText('Confirm password'), 'password123');
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  it('shows EMAIL_TAKEN on the email field with a "Log in instead" link', async () => {
+    const { router } = renderApp('/register');
+    await fillRegistration({ fullName: 'Sok Dara', email: 'dara@example.com', password: 'password123' });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('This email is already registered');
-    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please fix the field marked below.');
+    const email = screen.getByLabelText('Email');
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(email).toHaveAccessibleDescription(/This email is already registered\./);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Log in instead' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(screen.getByLabelText('Email')).toHaveValue('dara@example.com');
+    expect(screen.queryByText('Account created. Log in to continue.')).not.toBeInTheDocument();
+  });
+
+  it('summarises the invalid fields, focuses the summary and updates the count', async () => {
+    renderApp('/register');
+    await userEvent.click(await screen.findByRole('button', { name: 'Create account' }));
+
+    const summary = screen.getByRole('alert');
+    expect(summary).toHaveTextContent('Please fix the 4 fields marked below.'); // confirm is empty like the password
+    expect(summary).toHaveFocus();
+
+    await userEvent.type(screen.getByLabelText('Full name'), 'Kem Sokha');
+    expect(screen.getByRole('alert')).toHaveTextContent('Please fix the 3 fields marked below.');
+  });
+
+  it('sends the user to log in when the account was created but the automatic login failed', async () => {
+    server.use(
+      http.post(
+        '*/api/auth/login',
+        () =>
+          HttpResponse.json(
+            { error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'The service is temporarily unavailable.' } },
+            { status: 503 },
+          ),
+        { once: true },
+      ),
+    );
+    const { router } = renderApp('/register');
+    await fillRegistration();
+
+    // Not left on the form, where submitting again would only answer EMAIL_TAKEN.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    expect(await screen.findByText('Account created. Log in to continue.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveValue('sokha@example.com');
+    expect(getSession()).toBeNull();
+
+    // The account really exists: logging in now works.
+    await userEvent.type(screen.getByLabelText('Password'), 'secret-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText('Logged in as Kem Sokha')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  it('keeps the booking to continue when the registration is asked for during checkout', async () => {
+    const checkout = paths.checkout(MOCK_TRIP_IDS.siemReap, [14, 15]);
+    const { router } = renderApp(checkout);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    await userEvent.click(screen.getByRole('link', { name: 'Create an account' }));
+    expect(await screen.findByText('Create an account to continue your booking. Your seat choice is kept.')).toBeInTheDocument();
+
+    await fillRegistration();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/checkout'));
+    expect(router.state.location.search).toBe(`?tripId=${MOCK_TRIP_IDS.siemReap}&seats=14,15`);
   });
 
   it('shows the API validation details next to each field', async () => {
@@ -96,6 +161,32 @@ describe('login', () => {
     expect(router.state.location.pathname).toBe('/login');
   });
 
+  it('shows the booking continuation notice only when a login interrupts checkout', async () => {
+    const first = renderApp(paths.checkout(MOCK_TRIP_IDS.siemReap, [14]));
+    await waitFor(() => expect(first.router.state.location.pathname).toBe('/login'));
+    expect(screen.getByRole('status')).toHaveTextContent('Log in to continue your booking. Your seat choice is kept.');
+    first.unmount();
+
+    const second = renderApp('/bookings');
+    await waitFor(() => expect(second.router.state.location.pathname).toBe('/login'));
+    expect(screen.queryByText(/continue your booking/)).not.toBeInTheDocument();
+  });
+
+  it('shows and hides the password', async () => {
+    renderApp('/login');
+    const password = await screen.findByLabelText('Password');
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(password).toHaveAttribute('type', 'password');
+
+    await userEvent.click(toggle);
+    expect(password).toHaveAttribute('type', 'text');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.click(toggle);
+    expect(password).toHaveAttribute('type', 'password');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('returns to the protected page that asked for a login', async () => {
     const { router } = renderApp('/bookings');
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
@@ -110,15 +201,15 @@ describe('login', () => {
     expect(await screen.findByRole('heading', { name: 'Admin dashboard' })).toBeInTheDocument();
   });
 
-  it('signs out', async () => {
+  it('logs out', async () => {
     signInAs('passenger');
     renderApp('/');
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Log out' }));
+    expect(await screen.findByRole('link', { name: 'Log in' })).toBeInTheDocument();
     expect(getSession()).toBeNull();
   });
 
-  it('keeps signed-in users away from the login page', async () => {
+  it('keeps logged-in users away from the login page', async () => {
     signInAs('passenger');
     const { router } = renderApp('/login');
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
@@ -150,7 +241,7 @@ describe('expired session', () => {
     signInAs('passenger', { now: Date.now() - 9 * 60 * 60 * 1000 });
     const { router } = renderApp('/bookings');
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
-    expect(await screen.findByText('Your session has expired. Please sign in again.')).toBeInTheDocument();
+    expect(await screen.findByText('Your session has expired. Please log in again.')).toBeInTheDocument();
   });
 
   it('returns to login when the API rejects the stored token', async () => {
@@ -165,14 +256,14 @@ describe('expired session', () => {
     );
     const { router } = renderApp('/bookings');
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
-    expect(await screen.findByText('Your session has expired. Please sign in again.')).toBeInTheDocument();
+    expect(await screen.findByText('Your session has expired. Please log in again.')).toBeInTheDocument();
     expect(getSession()).toBeNull();
   });
 
   it('returns to login when the token expires while the page is open', async () => {
     signInAs('passenger', { lifetimeSeconds: 1 });
     const { router } = renderApp('/');
-    expect(await screen.findByText('Signed in as Sok Dara')).toBeInTheDocument();
+    expect(await screen.findByText('Logged in as Sok Dara')).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'), { timeout: 3000 });
     expect(router.state.location.state).toMatchObject({ expired: true, from: { pathname: '/' } });
   });
@@ -187,6 +278,14 @@ describe('auth helpers', () => {
     expect(redirectAfterLogin({ pathname: '/admin/trips' }, 'PASSENGER')).toBe('/');
     expect(redirectAfterLogin({ pathname: '/bookings' }, 'ADMIN')).toBe('/admin');
     expect(redirectAfterLogin(undefined, 'ADMIN')).toBe('/admin');
+  });
+
+  it('recognises a login asked for during checkout', () => {
+    expect(isBookingContinuation({ pathname: '/checkout', search: '?tripId=x&seats=1' })).toBe(true);
+    expect(isBookingContinuation({ pathname: '/checkout/abc/pay' })).toBe(true);
+    expect(isBookingContinuation({ pathname: '/checkouts' })).toBe(false);
+    expect(isBookingContinuation({ pathname: '/bookings' })).toBe(false);
+    expect(isBookingContinuation(undefined)).toBe(false);
   });
 
   it('mirrors the Identity registration rules', () => {

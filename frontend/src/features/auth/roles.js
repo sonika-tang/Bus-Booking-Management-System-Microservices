@@ -9,6 +9,11 @@ export function homeFor(role) {
 const isAdminPath = (pathname) => pathname === '/admin' || pathname.startsWith('/admin/');
 const AUTH_PAGES = [paths.login(), paths.register()];
 
+export function isBookingContinuation(from) {
+  const pathname = from?.pathname;
+  return pathname === '/checkout' || Boolean(pathname?.startsWith('/checkout/'));
+}
+
 export function redirectAfterLogin(from, role) {
   const pathname = from?.pathname;
   if (!pathname || AUTH_PAGES.includes(pathname)) return homeFor(role);

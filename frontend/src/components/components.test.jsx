@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { ErrorMessage } from './ErrorMessage.jsx';
+import { FormField } from './FormField.jsx';
 import { ApiError } from '../api/ApiError.js';
 
 const wrap = render;
@@ -40,6 +41,39 @@ describe('ErrorMessage', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
+  });
+});
+
+describe('FormField', () => {
+  it('links the label, hint and error to the input', () => {
+    wrap(<FormField label="Email" name="email" hint="We never share it." error="Required." />);
+    const input = screen.getByLabelText('Email');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription('Required.');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('shows and hides a revealable password with an accessible toggle', async () => {
+    wrap(<FormField label="Confirm password" name="confirm" type="password" revealable defaultValue="secret-pass" />);
+    const input = screen.getByLabelText('Confirm password');
+    const toggle = screen.getByRole('button', { name: 'Show confirm password' });
+    expect(toggle).toHaveAttribute('type', 'button'); // never submits the form
+    expect(toggle).toHaveAttribute('aria-controls', input.id);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(input).toHaveAttribute('type', 'password');
+
+    await userEvent.click(toggle);
+    expect(input).toHaveAttribute('type', 'text');
+    expect(input).toHaveValue('secret-pass');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.click(toggle);
+    expect(input).toHaveAttribute('type', 'password');
+  });
+
+  it('disables the toggle with the input', () => {
+    wrap(<FormField label="Password" name="password" type="password" revealable disabled />);
+    expect(screen.getByRole('button', { name: 'Show password' })).toBeDisabled();
   });
 });
 

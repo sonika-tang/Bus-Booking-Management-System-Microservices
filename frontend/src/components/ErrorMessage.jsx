@@ -1,7 +1,7 @@
 /** Title shown for each contract error code; the API's own message is shown under it. */
 const TITLES = {
   VALIDATION_ERROR: 'Please check the highlighted fields',
-  UNAUTHORIZED: 'Please sign in to continue',
+  UNAUTHORIZED: 'Please log in to continue',
   INVALID_CREDENTIALS: 'Incorrect email or password',
   FORBIDDEN: 'You do not have access to this',
   NOT_FOUND: 'Not found',

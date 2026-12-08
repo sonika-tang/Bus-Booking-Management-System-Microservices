@@ -10,7 +10,7 @@ export function AccountMenu() {
     return (
       <div className="account">
         <Link className="button button--ghost button--small" to={paths.login()}>
-          Sign in
+          Log in
         </Link>
         <Link className="button button--small" to={paths.register()}>
           Register
@@ -19,16 +19,16 @@ export function AccountMenu() {
     );
   }
 
-  const signOut = () => {
+  const logOut = () => {
     logout();
     navigate(paths.home(), { replace: true });
   };
 
   return (
     <div className="account">
-      <span className="account__name">{`Signed in as ${user.fullName}`}</span>
-      <button type="button" className="button button--ghost button--small" onClick={signOut}>
-        Sign out
+      <span className="account__name">{`Logged in as ${user.fullName}`}</span>
+      <button type="button" className="button button--ghost button--small" onClick={logOut}>
+        Log out
       </button>
     </div>
   );

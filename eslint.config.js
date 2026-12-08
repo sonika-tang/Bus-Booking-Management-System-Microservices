@@ -5,7 +5,8 @@ const js = require('@eslint/js');
 const globals = require('globals');
 
 module.exports = [
-  { ignores: ['**/coverage/'] },
+  // The frontend has its own lint and format setup, so the root config skips it.
+  { ignores: ['**/coverage/', 'frontend/**'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],

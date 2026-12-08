@@ -26,6 +26,8 @@ The database guarantees a seat can't be booked twice. A booking is confirmed onl
 
 ## Architecture
 
+![Microservice architecture diagram](docs/micro_service_architecture_diagram.png)
+
 ```text
 Client (Postman now, web UI later)
    |
@@ -176,7 +178,10 @@ All settings live in a single `.env` file at the repo root. `docker-compose.yml`
 | `MYSQL_ROOT_PASSWORD`, `<SERVICE>_DB_USER`, `<SERVICE>_DB_PASSWORD` | One MySQL user per service database |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The seeded administrator account |
 | `SEAT_HOLD_MINUTES`, `MAX_SEATS_PER_BOOKING`, `CANCEL_CUTOFF_HOURS`, `CURRENCY` | Booking rules (defaults: 5 minutes, 5 seats, 2 hours, KHR) |
-| `PAYMENT_PROVIDER`, `BAKONG_API_URL`, `BAKONG_API_TOKEN`, `BAKONG_ACCOUNT_ID` | Payment provider (`mock` or `bakong`) and the Bakong credentials |
+| `PAYMENT_PROVIDER` | Payment provider: `mock` (default, local and demos) or `bakong` (real KHQR). With `bakong`, the five `BAKONG_*` values below are required and checked at startup; with `mock` they are ignored. |
+| `BAKONG_API_URL`, `BAKONG_API_TOKEN` | Bakong Open API address (an http(s) URL) and its token. **The token is secret**: server-side only, never in the frontend, logs, screenshots or GitHub. |
+| `BAKONG_ACCOUNT_ID` | The Bakong account that receives payments, like `name@bank` (at most 32 characters). Not secret: it is inside every KHQR. |
+| `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | Name and city shown in the passenger's banking app when they scan the KHQR. At most 25 and 15 characters (KHQR limits). |
 | `IMAGE_NAMESPACE`, `IMAGE_TAG` | Image names and tags, used for registry images on the VM |
 
 **Secrets:**
@@ -233,12 +238,13 @@ The current tests cover the shared template: health checks, the error format, re
 | Orchestration | `docker-compose.yml`: health checks, startup order, one persistent volume per database, a private network per database, and a `monitoring` profile |
 | Gateway | Path-prefix routing to the Compose service names; runtime DNS, so a stopped service doesn't take the gateway down. See [gateway/README.md](gateway/README.md). |
 | CI | GitHub Actions on every pull request and push to `main`: **Lint**, **Test** (per service), **Format**, **Shared files**, **Docker build** (per service) |
+| Images | Pushed to GHCR after every merge to `main`: `ghcr.io/sonika-tang/bus-booking-<service>:<commit-sha>` |
 | Deployment | Prepared for a single Ubuntu VM running the same Compose stack, with images pulled from a registry. Scripts and steps: [infrastructure/README.md](infrastructure/README.md). |
 | Monitoring | Prometheus scrapes `/metrics` on every service. Alloy ships the JSON logs to Loki. Grafana has a provisioned service-overview dashboard. See [monitoring/README.md](monitoring/README.md). |
 
 **Not configured yet:**
-- Publishing images to a registry, and automatic deployment. They will be separate workflows, `publish-images.yml` and `deploy.yml`.
-- No cloud provider or registry has been chosen.
+- Auto deploy to the VM (`deploy.yml`)
+- Cloud provider for the VM
 
 ## Payment integration
 

@@ -5,6 +5,42 @@
     },
     "variable": [
         {
+            "key": "adminToken",
+            "value": ""
+        },
+        {
+            "key": "passengerToken",
+            "value": ""
+        },
+        {
+            "key": "busId",
+            "value": ""
+        },
+        {
+            "key": "routeId",
+            "value": ""
+        },
+        {
+            "key": "newTripId",
+            "value": ""
+        },
+        {
+            "key": "newTripDate",
+            "value": ""
+        },
+        {
+            "key": "newDeparture",
+            "value": ""
+        },
+        {
+            "key": "newArrival",
+            "value": ""
+        },
+        {
+            "key": "plateNumber",
+            "value": ""
+        },
+        {
             "key": "baseUrl",
             "value": "http://localhost:8080"
         },
@@ -209,6 +245,472 @@
                                             "  pm.expect(t.fare).to.be.a('number');",
                                             "  pm.expect(t.bus.seatCapacity).to.be.a('number');",
                                             "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "Admin",
+                    "item": [
+                        {
+                            "name": "Create bus (201)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"name\": \"Test Bus\", \"plateNumber\": \"{{plateNumber}}\", \"seatCapacity\": 30 }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/buses"
+                            },
+                            "event": [
+                                {
+                                    "listen": "prerequest",
+                                    "script": {
+                                        "exec": [
+                                            "pm.collectionVariables.set('plateNumber', 'T-' + Date.now().toString().slice(-8));"
+                                        ]
+                                    }
+                                },
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('201 with busId', () => {",
+                                            "  pm.response.to.have.status(201);",
+                                            "  pm.collectionVariables.set('busId', pm.response.json().data.busId);",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Create bus - bad input (400)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"name\": \"\", \"seatCapacity\": 5 }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/buses"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('400 VALIDATION_ERROR', () => {",
+                                            "  pm.response.to.have.status(400);",
+                                            "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "List buses (200)",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    }
+                                ],
+                                "url": "{{baseUrl}}/api/schedule/buses"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('200 includes the new bus', () => {",
+                                            "  pm.response.to.have.status(200);",
+                                            "  const ids = pm.response.json().data.map((b) => b.busId);",
+                                            "  pm.expect(ids).to.include(pm.collectionVariables.get('busId'));",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Create route Siem Reap -> Phnom Penh (201, or 400 if it exists)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"origin\": \"Siem Reap\", \"destination\": \"Phnom Penh\" }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/routes"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('201 the first time, 400 duplicate after that', () => {",
+                                            "  pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+                                            "  if (pm.response.code === 400) pm.expect(pm.response.json().error.details).to.have.property('route');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Create route - same city (400)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"origin\": \"Kampot\", \"destination\": \"kampot\" }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/routes"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('400 VALIDATION_ERROR', () => pm.response.to.have.status(400));"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "List routes (200)",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    }
+                                ],
+                                "url": "{{baseUrl}}/api/schedule/routes"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "const route = pm.response.json().data.find((r) => r.origin === 'Siem Reap' && r.destination === 'Phnom Penh');",
+                                            "pm.test('200 includes Siem Reap -> Phnom Penh', () => {",
+                                            "  pm.response.to.have.status(200);",
+                                            "  pm.expect(route).to.exist;",
+                                            "});",
+                                            "if (route) pm.collectionVariables.set('routeId', route.routeId);"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Create trip (201)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"busId\": \"{{busId}}\", \"routeId\": \"{{routeId}}\", \"departureTime\": \"{{newDeparture}}\", \"arrivalTime\": \"{{newArrival}}\", \"fare\": 45000 }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/trips"
+                            },
+                            "event": [
+                                {
+                                    "listen": "prerequest",
+                                    "script": {
+                                        "exec": [
+                                            "const dep = new Date(Date.now() + 2 * 86400e3);",
+                                            "dep.setUTCMinutes(0, 0, 0);",
+                                            "pm.collectionVariables.set('newDeparture', dep.toISOString());",
+                                            "pm.collectionVariables.set('newArrival', new Date(dep.getTime() + 6 * 3600e3).toISOString());",
+                                            "pm.collectionVariables.set('newTripDate', new Date(dep.getTime() + 7 * 3600e3).toISOString().slice(0, 10));"
+                                        ]
+                                    }
+                                },
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('201 SCHEDULED trip', () => {",
+                                            "  pm.response.to.have.status(201);",
+                                            "  const t = pm.response.json().data;",
+                                            "  pm.expect(t.status).to.eql('SCHEDULED');",
+                                            "  pm.collectionVariables.set('newTripId', t.tripId);",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Create trip - past departure (400)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"busId\": \"{{busId}}\", \"routeId\": \"{{routeId}}\", \"departureTime\": \"2020-01-01T01:00:00Z\", \"fare\": 45000 }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/trips"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('400 with departureTime error', () => {",
+                                            "  pm.response.to.have.status(400);",
+                                            "  pm.expect(pm.response.json().error.details).to.have.property('departureTime');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Search shows the new trip",
+                            "request": {
+                                "method": "GET",
+                                "url": "{{baseUrl}}/api/schedule/trips/search?origin=Siem Reap&destination=Phnom Penh&date={{newTripDate}}"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('new trip is in search', () => {",
+                                            "  const ids = pm.response.json().data.map((t) => t.tripId);",
+                                            "  pm.expect(ids).to.include(pm.collectionVariables.get('newTripId'));",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Cancel trip (200)",
+                            "request": {
+                                "method": "PATCH",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"status\": \"CANCELLED\" }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/trips/{{newTripId}}/status"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('200 CANCELLED', () => {",
+                                            "  pm.response.to.have.status(200);",
+                                            "  pm.expect(pm.response.json().data.status).to.eql('CANCELLED');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Cancel again (409)",
+                            "request": {
+                                "method": "PATCH",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"status\": \"CANCELLED\" }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/trips/{{newTripId}}/status"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('409 INVALID_STATUS_CHANGE', () => {",
+                                            "  pm.response.to.have.status(409);",
+                                            "  pm.expect(pm.response.json().error.code).to.eql('INVALID_STATUS_CHANGE');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Search no longer shows the cancelled trip",
+                            "request": {
+                                "method": "GET",
+                                "url": "{{baseUrl}}/api/schedule/trips/search?origin=Siem Reap&destination=Phnom Penh&date={{newTripDate}}"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('cancelled trip is gone from search', () => {",
+                                            "  const ids = pm.response.json().data.map((t) => t.tripId);",
+                                            "  pm.expect(ids).to.not.include(pm.collectionVariables.get('newTripId'));",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "List trips by date (200, includes CANCELLED)",
+                            "request": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{adminToken}}"
+                                    }
+                                ],
+                                "url": "{{baseUrl}}/api/schedule/trips?date={{newTripDate}}"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('admin list shows the cancelled trip', () => {",
+                                            "  pm.response.to.have.status(200);",
+                                            "  const trip = pm.response.json().data.find((t) => t.tripId === pm.collectionVariables.get('newTripId'));",
+                                            "  pm.expect(trip.status).to.eql('CANCELLED');",
+                                            "});"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "Passenger creates bus (403)",
+                            "request": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Authorization",
+                                        "value": "Bearer {{passengerToken}}"
+                                    },
+                                    {
+                                        "key": "Content-Type",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "raw",
+                                    "raw": "{ \"name\": \"X\", \"plateNumber\": \"X-1\", \"seatCapacity\": 20 }"
+                                },
+                                "url": "{{baseUrl}}/api/schedule/buses"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('403 FORBIDDEN', () => pm.response.to.have.status(403));"
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                        {
+                            "name": "No token lists buses (401)",
+                            "request": {
+                                "method": "GET",
+                                "url": "{{baseUrl}}/api/schedule/buses"
+                            },
+                            "event": [
+                                {
+                                    "listen": "test",
+                                    "script": {
+                                        "exec": [
+                                            "pm.test('401 UNAUTHORIZED', () => pm.response.to.have.status(401));"
                                         ]
                                     }
                                 }

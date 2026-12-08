@@ -1,0 +1,400 @@
+{
+  "info": {
+    "name": "04 Payment",
+    "description": "Issues #5 and #6: payment creation. Set passengerToken (see services/payment-service/README.md). Every run creates a fresh booking through Schedule and Booking (bookingBaseUrl, the gateway), pays it, then cancels it so the seat is free again: the collection can be run any number of times. baseUrl is Payment directly; use http://localhost:8080 for the gateway. Without Booking, set useBookingStandIn to true and start tests/fixtures/booking.js: each run then uses a new random booking ID.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3004"
+    },
+    {
+      "key": "bookingBaseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "passengerToken",
+      "value": ""
+    },
+    {
+      "key": "useBookingStandIn",
+      "value": "false"
+    },
+    {
+      "key": "searchDate",
+      "value": ""
+    },
+    {
+      "key": "tripId",
+      "value": ""
+    },
+    {
+      "key": "seatNumber",
+      "value": ""
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "paymentId",
+      "value": ""
+    },
+    {
+      "key": "expectedAmount",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Setup: find a trip",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Start of a run: forget the previous booking and payment.",
+              "['tripId', 'seatNumber', 'bookingId', 'paymentId', 'expectedAmount'].forEach((key) => pm.collectionVariables.set(key, ''));",
+              "if (pm.collectionVariables.get('useBookingStandIn') === 'true') {",
+              "  // The stand-in (tests/fixtures/booking.js) treats any new ID as a fresh pending 100-riel booking.",
+              "  pm.collectionVariables.set('bookingId', pm.variables.replaceIn('{{$guid}}'));",
+              "  pm.collectionVariables.set('expectedAmount', '100');",
+              "  return pm.execution.skipRequest();",
+              "}",
+              "// Tomorrow in Phnom Penh time (UTC+7): the seed data always has trips for the next 7 days.",
+              "pm.collectionVariables.set('searchDate', new Date(Date.now() + 7 * 3600e3 + 24 * 3600e3).toISOString().slice(0, 10));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const trips = pm.response.json().data || [];",
+              "pm.test('At least one trip', () => pm.expect(trips.length).to.be.above(0));",
+              "// Prefer the seeded low-fare test trip, so a real KHQR costs only 100 riel.",
+              "const trip = trips.find((t) => t.fare === 100) || trips[0];",
+              "if (trip) pm.collectionVariables.set('tripId', trip.tripId);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{bookingBaseUrl}}/api/schedule/trips/search?origin=Phnom Penh&destination=Siem Reap&date={{searchDate}}"
+      }
+    },
+    {
+      "name": "Setup: pick a free seat",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.collectionVariables.get('useBookingStandIn') === 'true') return pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const seats = pm.response.json().data.availableSeats || [];",
+              "pm.test('A free seat (a full trip frees up when its holds expire, after 5 minutes)', () => pm.expect(seats.length).to.be.above(0));",
+              "if (seats.length) pm.collectionVariables.set('seatNumber', String(seats[0]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{bookingBaseUrl}}/api/bookings/trips/{{tripId}}/availability"
+      }
+    },
+    {
+      "name": "Setup: create a fresh booking",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.collectionVariables.get('useBookingStandIn') === 'true') return pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "const booking = pm.response.json().data;",
+              "pm.test('PENDING_PAYMENT', () => pm.expect(booking.status).to.eql('PENDING_PAYMENT'));",
+              "pm.collectionVariables.set('bookingId', booking.bookingId);",
+              "// Payment must charge exactly what Booking calculated.",
+              "pm.collectionVariables.set('expectedAmount', String(booking.totalAmount));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{bookingBaseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tripId\": \"{{tripId}}\",\n  \"seatNumbers\": [{{seatNumber}}]\n}"
+        }
+      }
+    },
+    {
+      "name": "Create payment",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('bookingId')) throw new Error('No bookingId: run the collection from the first request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "const payment = pm.response.json().data;",
+              "pm.collectionVariables.set('paymentId', payment.paymentId);",
+              "pm.test('Pending, amount from Booking (the client-sent 1 is ignored)', () => {",
+              "  pm.expect(payment.status).to.eql('PENDING');",
+              "  pm.expect(payment.amount).to.eql(Number(pm.variables.get('expectedAmount')));",
+              "  pm.expect(payment.currency).to.eql('KHR');",
+              "});",
+              "pm.test('Labelled provider and QR image', () => {",
+              "  pm.expect(payment.provider).to.be.oneOf(['MOCK', 'BAKONG']);",
+              "  pm.expect(payment.qrImage).to.match(/^data:image\\/png;base64,/);",
+              "});",
+              "pm.test('No md5', () => pm.expect(payment).to.not.have.property('md5'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/payments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bookingId\": \"{{bookingId}}\",\n  \"amount\": 1\n}"
+        }
+      }
+    },
+    {
+      "name": "Repeat: same payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Same payment', () => pm.expect(pm.response.json().data.paymentId).to.eql(pm.collectionVariables.get('paymentId')));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/payments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bookingId\": \"{{bookingId}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Get payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('No md5', () => pm.expect(pm.response.json().data).to.not.have.property('md5'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/payments/{{paymentId}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unknown payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+              "pm.test('NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/payments/00000000-0000-4000-8000-000000000000",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Invalid booking ID",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+              "pm.test('VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/payments",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bookingId\": \"no\"\n}"
+        }
+      }
+    },
+    {
+      "name": "No token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+              "pm.test('UNAUTHORIZED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/payments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bookingId\": \"{{bookingId}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Cleanup: cancel the booking",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.collectionVariables.get('useBookingStandIn') === 'true') return pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200, seat released for the next run', () => pm.response.to.have.status(200));",
+              "pm.test('CANCELLED', () => pm.expect(pm.response.json().data.status).to.eql('CANCELLED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "url": "{{bookingBaseUrl}}/api/bookings/{{bookingId}}/cancel",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ]
+      }
+    }
+  ]
+}

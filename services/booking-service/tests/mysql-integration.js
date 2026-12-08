@@ -46,11 +46,12 @@ async function main() {
     const passengerB = auth(IDS.passengerB);
     const admin = auth(IDS.admin, 'ADMIN');
 
-    async function send(path, { method = 'GET', token, body } = {}) {
+    async function send(path, { method = 'GET', token, body, key, base = url } = {}) {
       const headers = { 'X-Request-Id': requestId };
       if (token) headers.Authorization = 'Bearer ' + token;
+      if (key) headers['X-Internal-Key'] = key;
       if (body) headers['Content-Type'] = 'application/json';
-      const response = await fetch(url + path, {
+      const response = await fetch(base + path, {
         method,
         headers,
         body: body && JSON.stringify(body),
@@ -89,6 +90,32 @@ async function main() {
     function cancel(id, token = passengerA) {
       return send(bookingPath(id) + '/cancel', { method: 'PATCH', token });
     }
+
+    // Internal calls go straight to Booking: the gateway never routes them.
+    const internalPath = (id) => '/internal/bookings/' + id;
+    const internal = (path, options) => send(path, { key: INTERNAL_KEY, base: serviceUrl, ...options });
+
+    function pay(booking, changes) {
+      return internal(internalPath(booking.bookingId) + '/payment-result', {
+        method: 'POST',
+        body: {
+          paymentId: randomUUID(),
+          paymentReference: 'PAY-K7Q2M9XD',
+          status: 'PAID',
+          amount: booking.totalAmount,
+          currency: booking.currency,
+          paidAt: new Date().toISOString(),
+          transactionHash: 'integration-test',
+          ...changes,
+        },
+      });
+    }
+
+    const bookingRow = async (id) => (await query('SELECT * FROM bookings WHERE booking_id = ?', [id]))[0];
+    const allocationRows = (id) =>
+      query('SELECT seat_number, hold_expires_at FROM seat_allocations WHERE booking_id = ? ORDER BY seat_number', [
+        id,
+      ]);
 
     function checkError(response, status, code) {
       assert.equal(response.status, status);
@@ -284,7 +311,7 @@ async function main() {
     await createOk(historyTrip, [7, 8], IDS.passengerB);
     await checkRows(historyTrip, 4, 6, [7, 8, 9, 10]);
 
-    // Issue #7 supplies the payment endpoint. Seed the confirmed state directly here.
+    // Seed the confirmed state directly: these checks are about cancellation. Payment results are checked below.
     await query("UPDATE bookings SET status = 'CONFIRMED', confirmed_at = UTC_TIMESTAMP(3) WHERE booking_id = ?", [
       second.bookingId,
     ]);
@@ -342,21 +369,138 @@ async function main() {
     assert.deepEqual(await detail(reclaimed.bookingId, passengerB), reclaimed);
     process.stdout.write('PASS expiry preserves seat history and allocations reclaimed by newer bookings\n');
 
+    const payTrip = addTrip();
+    const payable = await createOk(payTrip, [1, 2]);
+    const stored = await bookingRow(payable.bookingId);
+    const forPayment = await internal(internalPath(payable.bookingId));
+    assert.deepEqual(forPayment, {
+      status: 200,
+      body: {
+        data: {
+          bookingId: stored.booking_id,
+          bookingReference: stored.booking_reference,
+          userId: stored.user_id,
+          status: stored.status,
+          totalAmount: stored.total_amount,
+          currency: stored.currency,
+          holdExpiresAt: stored.hold_expires_at.toISOString(),
+        },
+      },
+    });
+    assert.equal(stored.total_amount, 100_000);
+    for (const key of [undefined, 'wrong']) {
+      checkError(await internal(internalPath(payable.bookingId), { key }), 403, 'FORBIDDEN');
+      const denied = { method: 'POST', body: {}, key };
+      checkError(await internal(internalPath(payable.bookingId) + '/payment-result', denied), 403, 'FORBIDDEN');
+    }
+    if (gatewayUrl) {
+      const exposed = await send(internalPath(payable.bookingId), { key: INTERNAL_KEY });
+      checkError(exposed, 404, 'NOT_FOUND');
+    }
+    process.stdout.write('PASS internal booking: data envelope, seven stored values and internal key\n');
+
+    checkError(await pay(payable, { amount: 99_999 }), 409, 'BOOKING_NOT_PAYABLE');
+    checkError(await pay(payable, { currency: 'USD' }), 409, 'BOOKING_NOT_PAYABLE');
+    assert.deepEqual(await bookingRow(payable.bookingId), stored);
+    const result = { paymentId: randomUUID(), paidAt: '2026-12-01T02:15:00.123Z' };
+    const firstResults = await Promise.all(Array.from({ length: 5 }, () => pay(payable, result)));
+    const success = { status: 200, body: { data: { bookingId: payable.bookingId, status: 'CONFIRMED' } } };
+    for (const response of firstResults) assert.deepEqual(response, success);
+    const paid = await bookingRow(payable.bookingId);
+    assert.equal(paid.status, 'CONFIRMED');
+    assert.equal(paid.payment_id, result.paymentId);
+    assert.equal(paid.payment_reference, 'PAY-K7Q2M9XD');
+    assert.equal(paid.paid_at.toISOString(), result.paidAt);
+    assert.ok(paid.confirmed_at instanceof Date);
+    const kept = [1, 2].map((seat) => ({ seat_number: seat, hold_expires_at: null }));
+    assert.deepEqual(await allocationRows(payable.bookingId), kept);
+    assert.deepEqual(await pay(payable, result), success);
+    checkError(await pay(payable), 409, 'BOOKING_NOT_PAYABLE');
+    const reused = await createOk(payTrip, [3]);
+    checkError(await pay(reused, { paymentId: result.paymentId }), 409, 'BOOKING_NOT_PAYABLE');
+    assert.equal((await bookingRow(reused.bookingId)).status, 'PENDING_PAYMENT');
+    assert.ok((await allocationRows(reused.bookingId))[0].hold_expires_at, 'a refused payment rolls back the seats');
+    assert.deepEqual(await bookingRow(payable.bookingId), paid);
+    assert.deepEqual(await allocationRows(payable.bookingId), kept);
+    process.stdout.write('PASS payment result: one confirmation, idempotent retries and refused mismatches\n');
+
+    checkError(await pay(first), 409, 'BOOKING_NOT_PAYABLE'); // cancelled
+    checkError(await pay(due), 409, 'BOOKING_NOT_PAYABLE'); // expired
+    checkError(await pay({ ...due, bookingId: randomUUID() }), 404, 'NOT_FOUND');
+    const partial = await createOk(payTrip, [4, 5]);
+    await query('DELETE FROM seat_allocations WHERE booking_id = ? AND seat_number = 5', [partial.bookingId]);
+    checkError(await pay(partial), 409, 'BOOKING_NOT_PAYABLE');
+    assert.equal((await bookingRow(partial.bookingId)).status, 'PENDING_PAYMENT');
+    assert.ok((await allocationRows(partial.bookingId))[0].hold_expires_at);
+
+    // The booking still looks payable, but its expired allocation goes to another passenger at the same moment.
+    const reclaimRace = await createOk(payTrip, [6]);
+    await query('UPDATE seat_allocations SET hold_expires_at = UTC_TIMESTAMP(3) WHERE booking_id = ?', [
+      reclaimRace.bookingId,
+    ]);
+    const [lateResult, newOwner] = await Promise.all([pay(reclaimRace), createOk(payTrip, [6], IDS.passengerB)]);
+    checkError(lateResult, 409, 'BOOKING_NOT_PAYABLE');
+    assert.equal((await allocationRows(newOwner.bookingId)).length, 1);
+
+    let confirmations = 1;
+    let raceCancellations = 0;
+    for (let seat = 11; seat <= 30; seat += 1) {
+      const raced = await createOk(payTrip, [seat]);
+      const [payResult, cancelResult] = await Promise.all([pay(raced), cancel(raced.bookingId)]);
+      // A confirmed booking may still be cancelled, so cancellation always succeeds here.
+      assert.equal(cancelResult.status, 200);
+      raceCancellations += 1;
+      if (payResult.status === 200) confirmations += 1;
+      else checkError(payResult, 409, 'BOOKING_NOT_PAYABLE');
+      const row = await bookingRow(raced.bookingId);
+      assert.equal(row.status, 'CANCELLED');
+      assert.equal(row.payment_id !== null, payResult.status === 200);
+      assert.deepEqual(await allocationRows(raced.bookingId), []);
+    }
+
+    // The hold runs out while payment results and the sweep arrive together.
+    for (let round = 0; round < 10; round += 1) {
+      const raced = await createOk(payTrip, [31]);
+      for (const table of ['bookings', 'seat_allocations']) {
+        await query(
+          `UPDATE ${table} SET hold_expires_at = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 30000 MICROSECOND) WHERE booking_id = ?`,
+          [raced.bookingId],
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, round * 5));
+      const [payResult] = await Promise.all([pay(raced), expireUnpaidBookings()]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await expireUnpaidBookings();
+      const { status } = await bookingRow(raced.bookingId);
+      if (payResult.status === 200) {
+        confirmations += 1;
+        assert.equal(status, 'CONFIRMED');
+        assert.deepEqual(await allocationRows(raced.bookingId), [{ seat_number: 31, hold_expires_at: null }]);
+        assert.equal((await cancel(raced.bookingId)).status, 200);
+        raceCancellations += 1;
+      } else {
+        checkError(payResult, 409, 'BOOKING_NOT_PAYABLE');
+        assert.equal(status, 'EXPIRED');
+        assert.deepEqual(await allocationRows(raced.bookingId), []);
+      }
+    }
+    const expiredTotal = (await expiredCount()) - expiredBeforeSweep;
+    process.stdout.write('PASS confirmation never keeps released seats when racing cancellation, expiry or creation\n');
+
     const scrape = await fetch(serviceUrl + '/metrics', { signal: AbortSignal.timeout(10_000) });
     assert.equal(scrape.status, 200);
     const metrics = await scrape.text();
     assert.match(metrics, /^bookings_created_total\{result="success",service="booking-service"\} [1-9]\d*$/m);
     assert.match(metrics, /^bookings_created_total\{result="seat_conflict",service="booking-service"\} 2$/m);
-    assert.match(metrics, /^booking_status_changes_total\{to="CONFIRMED",service="booking-service"\} 0$/m);
-    assert.match(metrics, /^booking_status_changes_total\{to="CANCELLED",service="booking-service"\} 2$/m);
     assert.ok(expiredDuringSweep >= 2);
-    assert.match(
-      metrics,
-      new RegExp(
-        '^booking_status_changes_total[{]to="EXPIRED",service="booking-service"[}] ' + expiredDuringSweep + '$',
-        'm',
-      ),
-    );
+    for (const [to, count] of [
+      ['CONFIRMED', confirmations],
+      ['CANCELLED', 2 + raceCancellations],
+      ['EXPIRED', expiredTotal],
+    ]) {
+      const line = '^booking_status_changes_total[{]to="' + to + '",service="booking-service"[}] ' + count + '$';
+      assert.match(metrics, new RegExp(line, 'm'));
+    }
     if (gatewayUrl) assert.equal((await fetch(gatewayUrl + '/metrics')).status, 404);
     process.stdout.write('PASS both Booking counters on internal /metrics\n');
   } finally {

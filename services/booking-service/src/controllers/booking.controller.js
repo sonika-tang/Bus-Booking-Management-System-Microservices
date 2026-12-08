@@ -9,6 +9,10 @@ const AppError = require('../utils/AppError');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID_MESSAGE = 'Must be a UUID.';
 const validId = (value) => typeof value === 'string' && UUID.test(value);
+const PAYMENT_REFERENCE = /^PAY-[2-9A-HJ-NP-Z]{8}$/;
+const CURRENCY = /^[A-Z]{3}$/;
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const MAX_HASH_LENGTH = 128; // Payment's transaction_hash column
 const invalid = (details) => new AppError(400, 'VALIDATION_ERROR', 'Invalid input.', details);
 
 function pathId(req, name) {
@@ -62,4 +66,44 @@ async function cancelBooking(req, res) {
   res.json({ data: await bookings.cancelBooking(pathId(req, 'bookingId'), req.user.userId) });
 }
 
-module.exports = { getAvailability, createBooking, listMyBookings, listTripBookings, getBooking, cancelBooking };
+async function getInternalBooking(req, res) {
+  res.json({ data: await bookings.getInternalBooking(pathId(req, 'bookingId')) });
+}
+
+async function recordPaymentResult(req, res) {
+  const bookingId = pathId(req, 'bookingId');
+  const { paymentId, paymentReference, status, amount, currency, paidAt, transactionHash } = req.body ?? {};
+  const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+  const errors = {};
+  if (!validId(paymentId)) errors.paymentId = UUID_MESSAGE;
+  if (!matches(paymentReference, PAYMENT_REFERENCE)) errors.paymentReference = 'Must look like PAY-K7Q2M9XD.';
+  if (status !== 'PAID') errors.status = 'Must be PAID.';
+  if (!Number.isSafeInteger(amount) || amount < 1) errors.amount = 'Must be a positive whole number.';
+  if (!matches(currency, CURRENCY)) errors.currency = 'Must be a three-letter currency code.';
+  if (!matches(paidAt, UTC_TIME) || Number.isNaN(Date.parse(paidAt))) errors.paidAt = 'Must be a UTC ISO 8601 time.';
+  if (typeof transactionHash !== 'string' || !transactionHash.trim() || transactionHash.length > MAX_HASH_LENGTH) {
+    errors.transactionHash = 'Must be 1 to ' + MAX_HASH_LENGTH + ' characters.';
+  }
+  if (Object.keys(errors).length) throw invalid(errors);
+
+  // Payment owns the transaction hash, so Booking does not store it.
+  const payment = {
+    paymentId: paymentId.toLowerCase(),
+    paymentReference,
+    amount,
+    currency,
+    paidAt: new Date(paidAt),
+  };
+  res.json({ data: await bookings.confirmPayment(bookingId, payment, req.id) });
+}
+
+module.exports = {
+  getAvailability,
+  createBooking,
+  listMyBookings,
+  listTripBookings,
+  getBooking,
+  cancelBooking,
+  getInternalBooking,
+  recordPaymentResult,
+};

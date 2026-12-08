@@ -3,6 +3,7 @@ import { AccountMenu } from '../../features/auth/AccountMenu.jsx';
 import { SessionWatcher } from '../../features/auth/SessionWatcher.jsx';
 import { AppFooter } from './AppFooter.jsx';
 import { AppHeader } from './AppHeader.jsx';
+import { DemoBanner } from './DemoBanner.jsx';
 import { SkipLink } from './SkipLink.jsx';
 import { paths } from '../paths.js';
 
@@ -19,6 +20,7 @@ export function AdminLayout() {
     <div className="app app--admin">
       <SessionWatcher />
       <SkipLink />
+      <DemoBanner />
       <AppHeader variant="admin" links={links} account={<AccountMenu />} />
       <main id="main-content" className="app-main" tabIndex={-1}>
         <div className="container">

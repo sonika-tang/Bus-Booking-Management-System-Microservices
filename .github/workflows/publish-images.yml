@@ -1,4 +1,4 @@
-# Push the 4 service images to GHCR after every merge to main.
+# Push the 4 service images and the frontend image to GHCR after every merge to main.
 # Tags: commit SHA (used by deploy.sh) and latest.
 
 name: Publish images
@@ -22,7 +22,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [identity, schedule, booking, payment]
+        include:
+          - { service: identity, context: services/identity-service }
+          - { service: schedule, context: services/schedule-service }
+          - { service: booking, context: services/booking-service }
+          - { service: payment, context: services/payment-service }
+          - { service: frontend, context: frontend }
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +44,6 @@ jobs:
           docker build --platform linux/amd64 \
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
             -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" \
-            services/${{ matrix.service }}-service
+            ${{ matrix.context }}
           docker push "$IMAGE:${{ github.sha }}"
           docker push "$IMAGE:latest"

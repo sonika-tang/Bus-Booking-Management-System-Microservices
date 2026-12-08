@@ -57,7 +57,7 @@ src/
 ## Rules the code follows
 
 - **Errors:** every failed call becomes an `ApiError { status, code, message, details, requestId }`. Screens show the API's `message` under an English title chosen from the `code`.
-- **Session:** the token is kept in `localStorage`, so a refresh keeps the user signed in. It ends at the token's `exp`, or when any call answers `401 UNAUTHORIZED`; the user is sent to the login page and returned afterwards. `401 INVALID_CREDENTIALS` (wrong password) does not end a session.
+- **Session:** the token is kept in `localStorage`, so a refresh keeps the user logged in. It ends at the token's `exp`, or when any call answers `401 UNAUTHORIZED`; the user is sent to the login page and returned afterwards. `401 INVALID_CREDENTIALS` (wrong password) does not end a session.
 - **Roles:** the UI hides pages by role, but every service checks the token itself.
 - **Payments:** the app never decides that a payment succeeded. It calls `POST /api/payments/:id/check` every 5 seconds and stops at `PAID` + `CONFIRMED`, `FAILED` or `EXPIRED`. The "Simulated payment" panel appears only when the payment's `provider` is `MOCK`.
 - **Cambodian formats:** times are shown in Phnom Penh time (`Asia/Phnom_Penh`); amounts are whole riel, formatted as `100,000 KHR`; phone numbers accept Cambodian formats (`012 345 678`, `+855 12 345 678`); payment is Bakong KHQR.

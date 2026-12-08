@@ -238,12 +238,13 @@ The current tests cover the shared template: health checks, the error format, re
 | Orchestration | `docker-compose.yml`: health checks, startup order, one persistent volume per database, a private network per database, and a `monitoring` profile |
 | Gateway | Path-prefix routing to the Compose service names; runtime DNS, so a stopped service doesn't take the gateway down. See [gateway/README.md](gateway/README.md). |
 | CI | GitHub Actions on every pull request and push to `main`: **Lint**, **Test** (per service), **Format**, **Shared files**, **Docker build** (per service) |
+| Images | Pushed to GHCR after every merge to `main`: `ghcr.io/sonika-tang/bus-booking-<service>:<commit-sha>` |
 | Deployment | Prepared for a single Ubuntu VM running the same Compose stack, with images pulled from a registry. Scripts and steps: [infrastructure/README.md](infrastructure/README.md). |
 | Monitoring | Prometheus scrapes `/metrics` on every service. Alloy ships the JSON logs to Loki. Grafana has a provisioned service-overview dashboard. See [monitoring/README.md](monitoring/README.md). |
 
 **Not configured yet:**
-- Publishing images to a registry, and automatic deployment. They will be separate workflows, `publish-images.yml` and `deploy.yml`.
-- No cloud provider or registry has been chosen.
+- Auto deploy to the VM (`deploy.yml`)
+- Cloud provider for the VM
 
 ## Payment integration
 

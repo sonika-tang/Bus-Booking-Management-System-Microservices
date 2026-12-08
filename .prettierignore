@@ -5,5 +5,5 @@
 *.json
 *.sql
 
-# Frontend build output
-frontend/dist/
+# The frontend has its own lint and format setup.
+frontend/

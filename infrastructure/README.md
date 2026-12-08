@@ -45,7 +45,7 @@ Internet ──> VM :80  ──> gateway (nginx) ──> 4 services ──> 4 My
    nano .env
    ```
    - Set `GATEWAY_PORT=80`.
-   - Set `IMAGE_NAMESPACE` to your registry namespace and `IMAGE_TAG` to the commit SHA you want to deploy.
+   - Set `IMAGE_NAMESPACE=ghcr.io/sonika-tang` and `IMAGE_TAG` to the commit SHA you want to deploy.
    - Replace **every** `change-me` value with a strong random secret.
 4. **Log in to the registry** (only needed if the images are private):
    ```bash

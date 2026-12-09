@@ -1,0 +1,156 @@
+{
+  "info": {
+    "name": "Booking · Seat Availability and Creation",
+    "description": "GitHub issue #4. Start Booking and the fixtures, paste both passenger tokens, and run in order while seats 14 and 15 are free. The fixture fare is 50000 KHR per seat. See services/booking-service/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "bookingBaseUrl",
+      "value": "http://127.0.0.1:3003"
+    },
+    {
+      "key": "tripId",
+      "value": "8d2e4b71-0c5a-4f3e-b6a9-1d7c3e5f9a20"
+    },
+    {
+      "key": "passengerToken",
+      "value": ""
+    },
+    {
+      "key": "secondPassengerToken",
+      "value": ""
+    },
+    {
+      "key": "expectedFare",
+      "value": "50000"
+    }
+  ],
+  "item": [
+    {
+      "name": "Get public availability",
+      "request": {
+        "method": "GET",
+        "url": "{{bookingBaseUrl}}/api/bookings/trips/{{tripId}}/availability",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Seats are open', () => pm.expect(pm.response.json().data.availableSeats).to.include.members([14, 15]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Hold seats 14 and 15",
+      "request": {
+        "method": "POST",
+        "url": "{{bookingBaseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tripId\": \"{{tripId}}\",\n  \"seatNumbers\": [\n    14,\n    15\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "const booking = pm.response.json().data;",
+              "pm.test('Pending with the server-calculated amount', () => {",
+              "  pm.expect(booking.status).to.eql('PENDING_PAYMENT');",
+              "  pm.expect(booking.totalAmount).to.eql(2 * Number(pm.variables.get('expectedFare')));",
+              "  pm.expect(Date.parse(booking.holdExpiresAt) - Date.parse(booking.createdAt)).to.eql(300000);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Second passenger conflicts on seat 14",
+      "request": {
+        "method": "POST",
+        "url": "{{bookingBaseUrl}}/api/bookings",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{secondPassengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"tripId\": \"{{tripId}}\",\n  \"seatNumbers\": [\n    14\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+              "const error = pm.response.json().error;",
+              "pm.test('Seat 14 is held', () => {",
+              "  pm.expect(error.code).to.eql('SEAT_CONFLICT');",
+              "  pm.expect(error.details.unavailableSeats).to.eql([14]);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check updated availability",
+      "request": {
+        "method": "GET",
+        "url": "{{bookingBaseUrl}}/api/bookings/trips/{{tripId}}/availability",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Both seats are held', () => pm.expect(pm.response.json().data.unavailableSeats).to.include.members([14, 15]));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

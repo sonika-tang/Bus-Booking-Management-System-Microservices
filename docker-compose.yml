@@ -137,12 +137,25 @@ services:
       DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
       BOOKING_SERVICE_URL: http://booking-service:3003
       CURRENCY: ${CURRENCY:-KHR}
-      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
+      # Bakong KHQR is the only payment provider: there is no mock and no fallback. The payment service refuses
+      # to start without the BAKONG_* settings (use SIT for development). Empty defaults keep `docker compose`
+      # working for the other services. PAYMENT_PROVIDER is passed only so a stale PAYMENT_PROVIDER=mock in an old
+      # .env stops the payment service with a clear error instead of being ignored.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-}
       BAKONG_API_URL: ${BAKONG_API_URL:-}
       BAKONG_API_TOKEN: ${BAKONG_API_TOKEN:-}
+      BAKONG_ACCOUNT_TYPE: ${BAKONG_ACCOUNT_TYPE:-individual}
       BAKONG_ACCOUNT_ID: ${BAKONG_ACCOUNT_ID:-}
       BAKONG_MERCHANT_NAME: ${BAKONG_MERCHANT_NAME:-}
       BAKONG_MERCHANT_CITY: ${BAKONG_MERCHANT_CITY:-}
+      BAKONG_MERCHANT_ID: ${BAKONG_MERCHANT_ID:-}
+      BAKONG_ACQUIRING_BANK: ${BAKONG_ACQUIRING_BANK:-}
+      PAYMENT_QR_EXPIRY_MINUTES: ${PAYMENT_QR_EXPIRY_MINUTES:-10}
+      PAYMENT_PROVIDER_MIN_CHECK_SECONDS: ${PAYMENT_PROVIDER_MIN_CHECK_SECONDS:-3}
+      PAYMENT_JOB_INTERVAL_SECONDS: ${PAYMENT_JOB_INTERVAL_SECONDS:-30}
+      PAYMENT_JOB_BATCH_SIZE: ${PAYMENT_JOB_BATCH_SIZE:-20}
+      PAYMENT_LATE_CHECK_MINUTES: ${PAYMENT_LATE_CHECK_MINUTES:-15}
+      PAYMENT_RETRY_MAX_SECONDS: ${PAYMENT_RETRY_MAX_SECONDS:-3600}
     depends_on:
       payment-db:
         condition: service_healthy

@@ -3,19 +3,29 @@
 
 const { required, optional, integer } = require('./env');
 
-const PROVIDERS = ['mock', 'bakong'];
-const paymentProvider = optional('PAYMENT_PROVIDER', 'mock');
-if (!PROVIDERS.includes(paymentProvider)) {
-  throw new Error(`Environment variable PAYMENT_PROVIDER must be one of: ${PROVIDERS.join(', ')}`);
+// Bakong is the only payment provider: there is no mock and no fallback. PAYMENT_PROVIDER is no longer read, but a
+// leftover PAYMENT_PROVIDER=mock from an old .env stops the service, so nobody who expects fake payments is
+// silently switched to real Bakong (possibly production) instead.
+const legacyProvider = optional('PAYMENT_PROVIDER', '');
+if (legacyProvider !== '' && legacyProvider !== 'bakong') {
+  throw new Error(
+    'Environment variable PAYMENT_PROVIDER is no longer supported: the mock provider was removed and Bakong is the ' +
+      'only provider. Remove PAYMENT_PROVIDER from .env and set the BAKONG_* settings (SIT for development).',
+  );
 }
 
-// Bakong settings are read and checked only with the real provider: mock mode needs none of them.
-// With PAYMENT_PROVIDER=bakong, a missing or wrong value stops the service at startup instead of
-// failing on the first payment. Error messages name the variable, never its value.
-const isBakong = paymentProvider === 'bakong';
+// KHR only (contract 00_Common.md: whole riel, one currency for the whole system). Amounts are whole numbers
+// everywhere (INT UNSIGNED, Booking's totalAmount, Bakong's amount compared as a number), so a currency with
+// decimals such as USD would need a schema and contract change first, not just a different setting.
+const SUPPORTED_CURRENCIES = ['KHR'];
+const currency = optional('CURRENCY', 'KHR');
+if (!SUPPORTED_CURRENCIES.includes(currency)) {
+  throw new Error(`Environment variable CURRENCY must be one of: ${SUPPORTED_CURRENCIES.join(', ')} (whole riel only)`);
+}
 
+// Bakong settings are always required: a missing or invalid value stops the service at startup instead of
+// failing on the first payment. Error messages name the variable, never its value.
 function bakongSetting(name, { valid = () => true, rule } = {}) {
-  if (!isBakong) return optional(name, '');
   const value = required(name);
   if (!valid(value)) throw new Error(`Environment variable ${name} must be ${rule}`);
   return value;
@@ -29,10 +39,38 @@ const accountId = {
   rule: 'a Bakong account ID like name@bank, at most 32 characters',
 };
 
-const httpUrl = {
-  valid: (value) => URL.canParse(value) && ['https:', 'http:'].includes(new URL(value).protocol),
-  rule: 'an http(s) URL',
+function bounded(name, fallback, min, max) {
+  const value = integer(name, fallback);
+  if (value < min || value > max) throw new Error(`Environment variable ${name} must be from ${min} to ${max}`);
+  return value;
+}
+
+// The token travels in the Authorization header, so only https is accepted. http is allowed for a local stub
+// (localhost) only, never for a real Bakong host.
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+const bakongUrl = {
+  valid: (value) => {
+    if (!URL.canParse(value)) return false;
+    const { protocol, hostname, username, password } = new URL(value);
+    if (username || password) return false;
+    return protocol === 'https:' || (protocol === 'http:' && LOOPBACK.has(hostname));
+  },
+  rule: 'an https URL without credentials (http only for localhost), e.g. https://sit-api-bakong.nbc.org.kh',
 };
+
+// Known Bakong Open API hosts, only to say which one is in use (logged at startup; never a default).
+const BAKONG_HOSTS = { 'sit-api-bakong.nbc.org.kh': 'sit', 'api-bakong.nbc.gov.kh': 'production' };
+
+// KHQR type of the receiving account. individual: a Bakong account ID only. merchant: also the merchant ID and
+// acquiring bank given by the bank that registered the merchant (KHQR merchant-presented QR).
+const ACCOUNT_TYPES = ['individual', 'merchant'];
+const accountType = optional('BAKONG_ACCOUNT_TYPE', 'individual');
+if (!ACCOUNT_TYPES.includes(accountType)) {
+  throw new Error(`Environment variable BAKONG_ACCOUNT_TYPE must be one of: ${ACCOUNT_TYPES.join(', ')}`);
+}
+const merchantSetting = (name) => (accountType === 'merchant' ? bakongSetting(name, maxLength(32)) : null);
+
+const apiUrl = bakongSetting('BAKONG_API_URL', bakongUrl);
 
 module.exports = {
   serviceName: 'payment-service',
@@ -50,13 +88,28 @@ module.exports = {
 
   // Payment only. BAKONG_API_TOKEN is a secret: never log it. The account ID is public (it is inside every QR).
   bookingServiceUrl: required('BOOKING_SERVICE_URL'),
-  currency: optional('CURRENCY', 'KHR'),
-  paymentProvider, // 'mock' | 'bakong'
+  currency,
+
+  // QR lifetime in minutes, also capped by the booking's seat hold. NBC: a QR may not live longer than 10 minutes.
+  qrExpiryMinutes: bounded('PAYMENT_QR_EXPIRY_MINUTES', 10, 1, 10),
+  // At most one provider check per payment in this many seconds: POST .../check, the job and every replica together.
+  providerMinCheckSeconds: bounded('PAYMENT_PROVIDER_MIN_CHECK_SECONDS', 3, 0, 300),
+  // Background job (src/jobs): checks payments nobody is polling any more, and retries telling Booking.
+  jobs: {
+    intervalSeconds: bounded('PAYMENT_JOB_INTERVAL_SECONDS', 30, 5, 3600), // also: one job check per payment per run
+    batchSize: bounded('PAYMENT_JOB_BATCH_SIZE', 20, 1, 100), // per group and per run
+    lateCheckMinutes: bounded('PAYMENT_LATE_CHECK_MINUTES', 15, 0, 1440), // keep checking after the QR expires
+    retryMaxSeconds: bounded('PAYMENT_RETRY_MAX_SECONDS', 3600, 30, 86_400), // backoff cap after failures
+  },
   bakong: {
-    apiUrl: bakongSetting('BAKONG_API_URL', httpUrl),
+    apiUrl,
+    environment: BAKONG_HOSTS[new URL(apiUrl).hostname] ?? 'custom', // 'sit' | 'production' | 'custom'
     apiToken: bakongSetting('BAKONG_API_TOKEN'),
+    accountType, // 'individual' | 'merchant'
     accountId: bakongSetting('BAKONG_ACCOUNT_ID', accountId),
     merchantName: bakongSetting('BAKONG_MERCHANT_NAME', maxLength(25)),
     merchantCity: bakongSetting('BAKONG_MERCHANT_CITY', maxLength(15)),
+    merchantId: merchantSetting('BAKONG_MERCHANT_ID'), // merchant type only
+    acquiringBank: merchantSetting('BAKONG_ACQUIRING_BANK'), // merchant type only
   },
 };

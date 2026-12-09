@@ -1,0 +1,1 @@
+﻿AS-02 on the VM: POST http://34.87.124.138/api/auth/login as admin@busbooking.local -> 200, role: ADMIN

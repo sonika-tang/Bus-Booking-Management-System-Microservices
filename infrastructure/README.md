@@ -17,7 +17,8 @@ Internet ──> VM :80  ──> gateway (nginx) ──> 4 services ──> 4 My
 |---|---|
 | [docker-compose.prod.yml](docker-compose.prod.yml) | Production overrides on top of the root `docker-compose.yml`: log rotation, and images from the registry |
 | [scripts/setup-vm.sh](scripts/setup-vm.sh) | One-time VM setup: Docker, Compose and the firewall |
-| [scripts/deploy.sh](scripts/deploy.sh) | Pull images, start or update containers, then wait for the health checks |
+| [scripts/deploy.sh](scripts/deploy.sh) | Check `.env`, pull images, start the databases, apply database changes, start or update containers, then wait for the health checks |
+| [scripts/migrate.sh](scripts/migrate.sh) | Applies new `db/init` SQL files to databases that already have data. Run by `deploy.sh`. |
 | [scripts/healthcheck.sh](scripts/healthcheck.sh) | Checks `/health` and `/health/<service>` through the gateway. Exit code 0 means healthy. |
 
 ## VM requirements
@@ -47,6 +48,7 @@ Internet ──> VM :80  ──> gateway (nginx) ──> 4 services ──> 4 My
    - Set `GATEWAY_PORT=80`.
    - Set `IMAGE_NAMESPACE=ghcr.io/sonika-tang` and `IMAGE_TAG` to the commit SHA you want to deploy.
    - Replace **every** `change-me` value with a strong random secret.
+   - Fill in the `BAKONG_*` values and set `PAYMENT_PROVIDER=bakong` (or remove it). `deploy.sh` stops if they are missing.
 4. **Log in to the registry** (only needed if the images are private):
    ```bash
    docker login            # Docker Hub
@@ -65,6 +67,24 @@ Internet ──> VM :80  ──> gateway (nginx) ──> 4 services ──> 4 My
 **To update to a new version:** run `IMAGE_TAG=<new-sha> bash infrastructure/scripts/deploy.sh`.
 
 **To roll back:** run the same command with the previous SHA.
+
+## Database changes
+
+MySQL runs `db/init/*.sql` only when a database volume is empty. The VM's volumes already have data, so a SQL file added later never runs there by itself.
+
+`deploy.sh` runs [scripts/migrate.sh](scripts/migrate.sh) after starting the databases and before starting the services. It applies each listed file once and skips it if the file isn't in that version yet or the database already has it.
+
+To add a database change:
+
+1. Add the SQL file to `services/<service>/db/init/` with the next number. Don't edit a file that is already deployed.
+2. Add a line at the bottom of `migrate.sh`: `apply_once <db service> <database> <sql file> <table> <a column the file adds>`.
+
+To apply it to your local database without losing data:
+
+```bash
+docker compose up -d --wait payment-db
+bash infrastructure/scripts/migrate.sh
+```
 
 ## Continuous deployment
 

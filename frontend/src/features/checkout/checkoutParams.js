@@ -1,4 +1,4 @@
-const MAX_SEATS = 5;
+import { MAX_SEATS } from '../../utils/booking.js';
 
 /**
  * Reads the hand-over from seat selection: /checkout?tripId=<uuid>&seats=14,15.

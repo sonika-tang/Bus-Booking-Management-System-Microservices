@@ -48,6 +48,7 @@
   --shadow-dialog: 0 12px 32px rgb(20 40 90 / 0.2);
   --container: 1120px; /* page content */
   --container-wide: 1180px; /* header and footer */
+  --header-height: 60px; /* 68px from 1024px; the sticky seat summary sits below it */
 
   /* Inter is bundled with the app (@fontsource-variable/inter, imported in main.jsx); no runtime font request. */
   --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
@@ -225,7 +226,7 @@ img {
   align-items: center;
   justify-content: space-between;
   max-width: var(--container-wide);
-  min-height: 60px;
+  min-height: var(--header-height);
   margin: 0 auto;
   padding: 0 1rem;
   gap: 0.5rem;
@@ -411,9 +412,13 @@ img {
 }
 
 @media (min-width: 1024px) {
+  :root {
+    --header-height: 68px;
+  }
+
   .app-header__inner {
     flex-wrap: nowrap;
-    min-height: 68px;
+    min-height: var(--header-height);
     padding: 0 1.75rem;
     gap: 28px;
   }
@@ -926,6 +931,32 @@ img {
   .field__input {
     min-height: 46px;
   }
+}
+
+/* SelectField: a native <select> styled as .field__input. It keeps the browser's own arrow and
+   phone picker; 16px text (inherited) stops iOS zooming in when it opens. */
+.field__select {
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.field__select:disabled {
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+/* Nothing chosen yet: the placeholder option ("Choose a city") is grey like an input's placeholder.
+   The options in the open list keep the normal text colour (some browsers pass the select's on). */
+.field__select:has(option[value='']:checked) {
+  color: var(--color-placeholder);
+}
+
+.field__select option {
+  color: var(--color-text);
+}
+
+.field__select option:disabled {
+  color: var(--color-placeholder);
 }
 
 /* Password show/hide (FormField `revealable`): the eye button sits inside the field. */
@@ -1452,5 +1483,1094 @@ img {
 
   .auth__intro-title {
     font-size: 2.125rem;
+  }
+}
+
+/* ---------- trip search and seat selection (#17) ----------
+   Domnaer boards 4 (results), 5 (seats), 12–13 (phone) and 14 (tablet, 834 px). Phone first:
+   600 px tablet, 768 px seat map beside the summary, 1024 px desktop. */
+
+/* Both trip pages line up with the header (1180 px wide, 28 px sides on desktop), as in the mockup. */
+.app-main > section.page--wide {
+  max-width: var(--container-wide);
+}
+
+@media (min-width: 1024px) {
+  .app-main > section.page--wide {
+    padding-right: 1.75rem;
+    padding-left: 1.75rem;
+  }
+}
+
+/* In these grids the gap spaces the alerts, not their own bottom margin. */
+.trip-search .alert,
+.trip-results .alert,
+.seat-card .alert {
+  margin: 0;
+}
+
+/* Search form (the Home board's search card): stacked on phones, the route on one row from 600 px,
+   one row from 1024 px. */
+.trip-search {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  margin-bottom: 1.25rem;
+  border-color: var(--color-border-light);
+  border-radius: var(--radius-large);
+}
+
+.trip-search .field__input {
+  min-height: 48px;
+}
+
+.trip-search__route {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.trip-search__swap {
+  justify-self: end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -0.25rem 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.trip-search__swap:hover {
+  background: var(--color-neutral-soft);
+}
+
+.trip-search__swap:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Stacked fields: the arrows point up and down. */
+.trip-search__swap svg {
+  transform: rotate(90deg);
+}
+
+.trip-search__submit {
+  min-height: 52px;
+}
+
+@media (max-width: 599px) {
+  .trip-search .field__label {
+    font-size: 0.8125rem;
+  }
+}
+
+@media (min-width: 600px) {
+  .trip-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 14px;
+  }
+
+  .trip-search__alert,
+  .trip-search__route {
+    grid-column: 1 / -1;
+  }
+
+  .trip-search__route {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  /* Swap and Search line up with the inputs under their labels (21 px label + 6 px gap). */
+  .trip-search__swap {
+    margin: 29px 0 0;
+  }
+
+  .trip-search__swap svg {
+    transform: none;
+  }
+
+  .trip-search__submit {
+    min-height: 48px;
+    margin-top: 27px;
+    padding: 0 26px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .trip-search {
+    grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    padding: 24px;
+  }
+
+  /* The route's fields join the form's own row. */
+  .trip-search__route {
+    display: contents;
+  }
+
+  .trip-search .field__input {
+    min-height: 50px;
+  }
+
+  .trip-search__swap {
+    margin-top: 30px;
+  }
+
+  .trip-search__submit {
+    min-height: 50px;
+  }
+}
+
+/* Empty states on both pages: the mockup's round icon chip and 18 px title. */
+.trip-search-page .empty-state,
+.seat-page .empty-state {
+  padding: 1.75rem 0.25rem;
+}
+
+.trip-search-page .empty-state__icon,
+.seat-page .empty-state__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--color-neutral-soft);
+  color: var(--color-muted);
+  font-size: 0;
+}
+
+.trip-search-page .empty-state__title,
+.seat-page .empty-state__title {
+  font-size: 1.125rem;
+}
+
+.trip-search-page .empty-state .muted,
+.seat-page .empty-state .muted {
+  max-width: 380px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+/* Results */
+.trip-results {
+  display: grid;
+  gap: 12px;
+}
+
+.trip-results__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+}
+
+.card.trip-results__summary {
+  padding: 14px 18px;
+}
+
+.trip-results__route {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.trip-results__route svg {
+  color: var(--color-subtle);
+}
+
+.trip-results__date {
+  font-size: 0.875rem;
+  color: var(--color-muted);
+}
+
+.trip-results__count {
+  margin-left: auto;
+  font-weight: 700;
+}
+
+.trip-results__note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.trip-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Trip card. Phones (board 12): the times, one summary line, then the price and Select seats. */
+.trip-card {
+  display: grid;
+  gap: 10px;
+}
+
+.trip-card--sold-out {
+  opacity: 0.7;
+}
+
+.trip-card--loading {
+  gap: 12px;
+}
+
+.trip-card__details {
+  display: grid;
+  gap: 10px;
+}
+
+.trip-card__journey {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.trip-card__stop {
+  display: grid;
+}
+
+.trip-card__stop--end {
+  text-align: right;
+}
+
+.trip-card__time {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-card__time--unknown {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.trip-card__next-day {
+  margin-left: 2px;
+  font-size: 0.75rem;
+  color: var(--color-warning);
+}
+
+.trip-card__place {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+/* Duration over a dashed line, between the two times. */
+.trip-card__line {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: var(--color-subtle);
+}
+
+.trip-card__line::after {
+  content: '';
+  width: 100%;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--color-border) 0 6px, transparent 6px 10px);
+}
+
+.trip-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+/* Phones: one line joined by dots. The dot is decoration, so screen readers skip it. */
+.trip-card__meta > * + *::before {
+  content: '·';
+  content: '·' / '';
+  margin: 0 6px;
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.trip-card__bus {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.trip-card__seats--plenty,
+.trip-card__seats--few,
+.trip-card__seats--none {
+  font-weight: 600;
+}
+
+.trip-card__seats--plenty {
+  color: var(--color-success);
+}
+
+.trip-card__seats--few {
+  color: var(--color-warning);
+}
+
+.trip-card__seats--none {
+  color: var(--color-muted);
+}
+
+.trip-card__offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--color-border-light);
+}
+
+.trip-card__price {
+  display: grid;
+}
+
+.trip-card__fare {
+  white-space: nowrap;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-card__per {
+  font-size: 0.75rem;
+  color: var(--color-subtle);
+}
+
+.trip-card__offer .button {
+  flex-shrink: 0;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.trip-card__sold-out {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius-small);
+  background: var(--color-neutral-soft);
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+@media (max-width: 599px) {
+  .card.trip-card {
+    padding: 14px 16px;
+  }
+}
+
+@media (min-width: 600px) {
+  .trip-card,
+  .trip-card__details {
+    gap: 12px;
+  }
+
+  .trip-card__journey {
+    gap: 16px;
+  }
+
+  .trip-card__time {
+    font-size: 1.5rem;
+  }
+
+  .trip-card__meta {
+    gap: 6px 18px;
+    font-size: 0.875rem;
+  }
+
+  .trip-card__meta > * + *::before {
+    content: none;
+  }
+
+  .trip-card__fare {
+    font-size: 1.375rem;
+  }
+
+  .trip-card__offer {
+    padding-top: 12px;
+  }
+
+  .trip-card__offer .button {
+    padding: 0 18px;
+  }
+}
+
+/* Wide cards (board 4): price and action in a 210 px column after a dashed divider. */
+@media (min-width: 768px) {
+  .trip-card {
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 20px;
+    align-items: center;
+  }
+
+  .trip-card--loading {
+    grid-template-columns: none;
+  }
+
+  .trip-card__offer {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 0 0 0 20px;
+    border-top: 0;
+    border-left: 1px dashed var(--color-border-light);
+    text-align: right;
+  }
+}
+
+/* Loading skeletons */
+.skeleton {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--color-neutral-soft) 25%,
+    var(--color-border-light) 37%,
+    var(--color-neutral-soft) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeleton 1.4s ease infinite;
+}
+
+@keyframes skeleton {
+  from {
+    background-position: 100% 50%;
+  }
+
+  to {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+/* Seat selection page */
+.seat-page__top {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.seat-page__back {
+  font-weight: 600;
+}
+
+/* Phones stack the trip, the map and the summary; the areas for wider screens are set below. */
+.seat-page__layout {
+  display: grid;
+  gap: 12px;
+}
+
+.seat-page__layout > .card {
+  margin-top: 0;
+}
+
+/* Trip facts. Phones and tablets (boards 12 and 14): the route, then one line of details.
+   Desktop (board 5): four labelled columns. */
+.card.trip-facts {
+  padding: 12px 14px;
+}
+
+.trip-facts__list {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.trip-facts__list dd {
+  margin: 0;
+}
+
+.trip-facts__list > div:first-child {
+  flex-basis: 100%;
+  color: var(--color-text);
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.trip-facts__list > div:nth-child(n + 3)::before {
+  content: '·';
+  content: '·' / '';
+  margin: 0 6px;
+}
+
+.trip-facts__sub {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  /* Inline, so each detail follows its dot on the same line. */
+  .trip-facts__list dd {
+    display: inline;
+  }
+
+  .trip-facts__list dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 600px) {
+  .card.trip-facts {
+    padding: 14px 18px;
+  }
+
+  .trip-facts__list {
+    font-size: 0.875rem;
+  }
+
+  .trip-facts__list > div:first-child {
+    font-size: 1.0625rem;
+    font-weight: 700;
+  }
+}
+
+@media (min-width: 1024px) {
+  .card.trip-facts {
+    padding: 20px;
+  }
+
+  .trip-facts__list {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    font-size: 1rem;
+    color: var(--color-text);
+  }
+
+  .trip-facts__list > div:first-child {
+    font-size: inherit;
+  }
+
+  .trip-facts__list > div:nth-child(n + 3)::before {
+    content: none;
+  }
+
+  .trip-facts__list dt {
+    font-size: 0.8125rem;
+    color: var(--color-muted);
+  }
+
+  .trip-facts__list dd {
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .trip-facts__extra {
+    font-weight: 400;
+    color: var(--color-muted);
+  }
+
+  .trip-facts__sub {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: var(--color-muted);
+  }
+}
+
+.seat-card {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.seat-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px 16px;
+}
+
+.seat-card__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.seat-card__subtitle {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.seat-card__note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.seat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.seat-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.seat-legend__swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.seat-legend__swatch--available {
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.seat-legend__swatch--selected {
+  background: var(--color-primary);
+}
+
+.seat-legend__swatch--booked {
+  background-color: var(--color-border-light);
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 5px);
+}
+
+/* The bus: rounded front with the driver and door, then rows of 2 seats + aisle + 2 seats.
+   Sizes follow the boards (outer widths): phone 298 px bus and 38 px seats, tablet 300 and 40,
+   desktop 356 and 44. */
+.bus {
+  justify-self: center;
+  width: min(100%, 298px);
+  padding: 14px 12px 12px;
+  border: 2px solid var(--color-border);
+  border-radius: 26px 26px 12px 12px;
+  background: var(--color-surface);
+}
+
+.bus__front {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 0 4px 10px;
+  border-bottom: 1px dashed var(--color-border);
+  font-size: 0.6875rem;
+  color: var(--color-subtle);
+}
+
+.bus__driver {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bus__wheel {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--color-border);
+  border-radius: 50%;
+}
+
+.bus__wheel svg {
+  width: 16px;
+  height: 16px;
+}
+
+.bus__door {
+  padding: 3px 8px;
+  border: 1.5px dashed var(--color-border);
+  border-radius: 6px;
+}
+
+.seat-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.seat-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 20px 1fr 1fr;
+  gap: 6px;
+}
+
+.seat {
+  min-width: 0;
+  height: 38px;
+  padding: 0;
+  border: 1.5px solid var(--color-border);
+  border-radius: 7px 7px 5px 5px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+/* Hover only on seats that can be picked now (not booked, selected, or blocked by the 5-seat limit). */
+.seat:hover:not(:disabled, [aria-pressed='true'], [aria-disabled='true']) {
+  border-color: var(--color-primary-tint);
+  background-color: var(--color-primary-soft);
+}
+
+.seat[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.seat:disabled {
+  border-color: var(--color-border-light);
+  background-color: var(--color-neutral-soft);
+  background-image: repeating-linear-gradient(135deg, transparent 0 5px, rgb(0 0 0 / 0.06) 5px 7px);
+  color: var(--color-subtle);
+  cursor: not-allowed;
+}
+
+.seat[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+@media (min-width: 600px) {
+  .seat-card__subtitle {
+    font-size: 0.875rem;
+  }
+
+  .bus {
+    width: min(100%, 300px);
+    padding: 14px;
+    border-radius: 28px 28px 14px 14px;
+  }
+
+  .seat-grid,
+  .seat-row {
+    gap: 7px;
+  }
+
+  .seat-row {
+    grid-template-columns: 1fr 1fr 22px 1fr 1fr;
+  }
+
+  .seat {
+    height: 40px;
+    border-radius: 7px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .seat-card {
+    gap: 18px;
+    padding: 24px;
+  }
+
+  .seat-card__title {
+    font-size: 1.5rem;
+  }
+
+  .seat-legend {
+    font-size: 0.8125rem;
+  }
+
+  .seat-legend__swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+  }
+
+  .bus {
+    width: min(100%, 356px);
+    padding: 18px 16px 16px;
+    border-radius: 30px 30px 14px 14px;
+  }
+
+  .bus__front {
+    margin-bottom: 14px;
+    padding: 0 4px 14px;
+    font-size: 0.75rem;
+  }
+
+  .bus__driver {
+    gap: 8px;
+  }
+
+  .bus__wheel {
+    width: 40px;
+    height: 40px;
+  }
+
+  .bus__wheel svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .bus__door {
+    padding: 4px 10px;
+  }
+
+  .seat-grid,
+  .seat-row {
+    gap: 8px;
+  }
+
+  .seat-row {
+    grid-template-columns: 1fr 1fr 28px 1fr 1fr;
+  }
+
+  .seat {
+    height: 44px;
+    border-radius: 8px 8px 6px 6px;
+    font-size: 0.8125rem;
+  }
+}
+
+/* Your seats */
+.seat-summary.card {
+  padding: 0;
+}
+
+.seat-summary__title {
+  margin: 0;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--color-border-light);
+  font-size: 1rem;
+}
+
+.seat-summary__body {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+}
+
+.seat-summary__empty,
+.seat-summary__fare,
+.seat-summary__hint,
+.seat-summary__note {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.seat-summary__fare {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.seat-summary__hint,
+.seat-summary__note {
+  font-size: 0.8125rem;
+  color: var(--color-muted);
+}
+
+.seat-summary__hint {
+  text-align: center;
+}
+
+.seat-summary__note {
+  display: flex;
+  gap: 8px;
+}
+
+.seat-summary__note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.seat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 12px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+/* 24 px, as in the mockup: the WCAG 2.2 minimum target size. */
+.seat-pill__remove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.seat-pill__remove:hover {
+  background: var(--color-primary-tint);
+}
+
+.seat-summary__due {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.seat-summary__label {
+  font-weight: 700;
+}
+
+.seat-summary__picked {
+  display: none;
+}
+
+.seat-summary__amount {
+  font-size: 1.5rem;
+  font-weight: 750;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Phones and small tablets (boards 12–13): the picked seats, total and Continue stay on screen in a
+   bar at the bottom. "Total price" is still read out; the bar shows the seat numbers instead. */
+@media (max-width: 767px) {
+  .app:has(.seat-summary__bar) {
+    padding-bottom: 92px;
+  }
+
+  .seat-summary__bar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--color-border-light);
+    background: var(--color-surface);
+    box-shadow: 0 -4px 16px rgb(20 40 90 / 0.08);
+  }
+
+  .seat-summary__due {
+    display: grid;
+    gap: 0;
+  }
+
+  .seat-summary__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .seat-summary__picked {
+    display: block;
+    overflow: hidden;
+    font-size: 0.75rem;
+    color: var(--color-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .seat-summary__amount {
+    font-size: 1.125rem;
+    font-weight: 700;
+  }
+
+  .seat-summary__continue {
+    padding: 0 22px;
+  }
+}
+
+/* Tablets (board 14): the trip across the top, then the 360 px map beside "Your seats".
+   The summary sticks below the sticky header (its height plus its 1 px border). */
+@media (min-width: 768px) {
+  .seat-page__layout {
+    grid-template-columns: 360px minmax(0, 1fr);
+    grid-template-areas:
+      'facts facts'
+      'seats summary';
+    gap: 16px 20px;
+    align-items: start;
+  }
+
+  .trip-facts {
+    grid-area: facts;
+  }
+
+  .seat-card {
+    grid-area: seats;
+  }
+
+  .seat-summary {
+    grid-area: summary;
+    position: sticky;
+    top: calc(var(--header-height) + 1px + 1rem);
+  }
+
+  .seat-summary__bar {
+    display: grid;
+    gap: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-border-light);
+  }
+}
+
+/* Desktop (board 5): trip facts above the map, "Your seats" (360 px) beside both. */
+@media (min-width: 1024px) {
+  .seat-page__layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'facts summary'
+      'seats summary';
+    column-gap: 24px;
+  }
+
+  .seat-summary {
+    top: calc(var(--header-height) + 1px + 20px);
   }
 }

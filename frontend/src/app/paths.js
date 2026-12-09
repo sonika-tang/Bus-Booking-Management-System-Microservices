@@ -7,7 +7,9 @@ export const paths = {
   login: () => '/login',
   register: () => '/register',
 
-  tripSearch: () => '/trips',
+  /** Trip search. With { origin, destination, date } it opens those results (seat selection's "Back to results"). */
+  tripSearch: ({ origin, destination, date } = {}) =>
+    origin && destination && date ? `/trips?${new URLSearchParams({ origin, destination, date })}` : '/trips',
   /** Seat selection. `conflict` lists seats that were taken during checkout (SEAT_CONFLICT). */
   seatSelection: (tripId, { conflict } = {}) => {
     const query = conflict ? `?conflict=${conflict.join(',')}` : '';

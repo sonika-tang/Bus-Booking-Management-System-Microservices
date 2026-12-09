@@ -35,7 +35,7 @@ For `npm run dev`, start the stack first: `docker compose up --build -d` in the 
 
 These accounts exist **only in the mock**. Sample data includes a confirmed booking that can be cancelled, one on a trip leaving within 2 hours (cancelling returns `409`), and seats 1–3 of the Siem Reap trip already taken. Set `VITE_MOCK_HOLD_SECONDS=60` in `.env.mock` to watch a payment expire.
 
-Trip search is not built yet (#17), so mock mode shows a shortcut to checkout on the **Find trips** page.
+To try the booking flow in mock mode, search **Phnom Penh → Siem Reap** for tomorrow on **Search Trips**.
 
 ## Structure
 
@@ -46,7 +46,7 @@ src/
 ├── components/   shared UI: Loading, ErrorMessage, EmptyState, ConfirmDialog, FormField, StatusBadge, …
 ├── features/
 │   ├── auth/       #16  AuthProvider, RequireAuth, login and registration
-│   ├── trips/      #17  placeholders only
+│   ├── trips/      #17  trip search (URL-driven), results, seat map and seat summary
 │   ├── checkout/   #18  review, KHQR payment, polling, confirmation
 │   ├── bookings/   #19  list, details, cancellation
 │   └── admin/      #21  placeholders only
@@ -65,7 +65,8 @@ src/
 ## Hand-off with trip search (#17)
 
 - Seat selection opens checkout with `paths.checkout(tripId, seatNumbers)` → `/checkout?tripId=<id>&seats=14,15`.
-- On `409 SEAT_CONFLICT`, checkout sends the passenger back to `paths.seatSelection(tripId, { conflict })` → `/trips/<id>?conflict=14`. The seat page must show that notice (the placeholder already does).
+- On `409 SEAT_CONFLICT`, checkout sends the passenger back to `paths.seatSelection(tripId, { conflict })` → `/trips/<id>?conflict=14`. The seat page shows that notice and loads availability again, so the taken seats appear booked.
+- Search lives in the URL (`/trips?origin=&destination=&date=`, date as `YYYY-MM-DD` in Phnom Penh time), so results can be shared and the back button works. Seats left and seat states always come from Booking's availability endpoint, never from the bus capacity alone.
 
 ## Docker
 

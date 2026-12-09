@@ -1,9 +1,11 @@
 'use strict';
+// The payment provider (Bakong KHQR, the only one) and KHQR generation. Generation is local (the SDK), so no
+// network call is made here; checkStatus is tested in bakong.provider.test.js with fetch stubbed.
 
 const { createHash } = require('node:crypto');
 const { BakongKHQR } = require('bakong-khqr');
+const config = require('../src/config');
 const bakong = require('../src/providers/bakong.provider');
-const mock = require('../src/providers/mock.provider');
 
 const input = (overrides = {}) => ({
   amount: 100,
@@ -14,12 +16,14 @@ const input = (overrides = {}) => ({
 });
 const md5 = (text) => createHash('md5').update(text).digest('hex');
 
-describe('mock', () => {
-  it('is labelled MOCK', async () => {
-    const { qrString, md5: hash } = await mock.createQr(input());
-    expect(mock.name).toBe('MOCK');
-    expect(qrString).toBe('MOCK-KHQR|PAY-K7Q2M9XD|100|KHR');
-    expect(hash).toBe(md5(qrString));
+afterEach(() => jest.restoreAllMocks());
+
+describe('providers/index', () => {
+  it('is the Bakong provider: there is no mock provider and no provider choice', () => {
+    expect(require('../src/providers')).toBe(bakong);
+    expect(bakong.name).toBe('BAKONG');
+    expect(Object.keys(bakong).sort()).toEqual(['checkStatus', 'createQr', 'name']);
+    expect(() => require('../src/providers/mock.provider')).toThrow(/Cannot find module/);
   });
 });
 
@@ -47,10 +51,59 @@ describe('bakong', () => {
     expect((await bakong.createQr(input())).qrString).not.toContain(process.env.BAKONG_API_TOKEN);
   });
 
+  it('the md5 is checked against the exact QR string: a mismatching SDK md5 is refused', async () => {
+    jest.spyOn(BakongKHQR.prototype, 'generateIndividual').mockReturnValue({
+      status: { code: 0, errorCode: null, message: null },
+      data: { qr: '00020101021229', md5: 'f'.repeat(32) },
+    });
+    await expect(bakong.createQr(input())).rejects.toThrow('the SDK md5 does not match the QR string');
+  });
+
+  it('an SDK that throws a plain string: a clear error, without any setting value', async () => {
+    jest.spyOn(BakongKHQR.prototype, 'generateIndividual').mockImplementation(() => {
+      throw 'bad input'; // what the SDK does for some inputs
+    });
+    const error = await bakong.createQr(input()).catch((err) => err);
+    expect(error.message).toBe('KHQR generation failed: bad input');
+    expect(error.message).not.toContain(process.env.BAKONG_API_TOKEN);
+  });
+
   it('throws when the SDK reports an error or the currency is unknown', async () => {
     const past = new Date(Date.now() - 1000);
     await expect(bakong.createQr(input({ expiresAt: past }))).rejects.toThrow('KHQR generation failed');
     await expect(bakong.createQr(input({ currency: 'EUR' }))).rejects.toThrow('EUR');
+  });
+});
+
+describe('bakong: merchant account (BAKONG_ACCOUNT_TYPE=merchant)', () => {
+  beforeEach(() => {
+    jest.replaceProperty(config.bakong, 'accountType', 'merchant');
+    jest.replaceProperty(config.bakong, 'merchantId', 'TEST-MERCHANT-01');
+    jest.replaceProperty(config.bakong, 'acquiringBank', 'Test Bank');
+  });
+
+  it('builds a valid merchant KHQR (tag 30) with the merchant ID and acquiring bank', async () => {
+    const payment = input();
+    const { qrString, md5: hash } = await bakong.createQr(payment);
+    expect(BakongKHQR.verify(qrString).isValid).toBe(true);
+    expect(BakongKHQR.decode(qrString).data).toMatchObject({
+      merchantType: '30', // merchant
+      pointofInitiationMethod: '12',
+      bakongAccountID: 'test_account@test',
+      merchantID: 'TEST-MERCHANT-01',
+      acquiringBank: 'Test Bank',
+      merchantName: 'Test Bus Company',
+      transactionCurrency: '116',
+      transactionAmount: '100',
+      billNumber: 'PAY-K7Q2M9XD',
+      expirationTimestamp: String(payment.expiresAt.getTime()),
+    });
+    expect(hash).toBe(md5(qrString));
+  });
+
+  it('a missing merchant ID is an SDK error, reported clearly', async () => {
+    jest.replaceProperty(config.bakong, 'merchantId', '');
+    await expect(bakong.createQr(input())).rejects.toThrow(/KHQR generation failed: Merchant ID/);
   });
 });
 

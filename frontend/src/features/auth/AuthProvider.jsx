@@ -41,12 +41,15 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     if (state.status !== 'authenticated' || state.expiresAt === null) return undefined;
-    const timer = setTimeout(
-      () => {
-        if (state.expiresAt <= Date.now()) expire();
-      },
-      Math.min(Math.max(0, state.expiresAt - Date.now()), MAX_TIMER_MS),
-    );
+    // setTimeout can fire a little early, so wait again if the token hasn't expired yet.
+    let timer;
+    const schedule = () => {
+      timer = setTimeout(
+        () => (state.expiresAt <= Date.now() ? expire() : schedule()),
+        Math.min(Math.max(0, state.expiresAt - Date.now()), MAX_TIMER_MS),
+      );
+    };
+    schedule();
     return () => clearTimeout(timer);
   }, [state.status, state.expiresAt, expire]);
 

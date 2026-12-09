@@ -16,7 +16,7 @@
 | 6 | Cancellation | Confirmed bookings can be cancelled up to 2 hours before departure. No refund. |
 | 7 | Login token | JWT (HS256), 8 hours, shared secret, checked locally by every service |
 | 8 | Public endpoints | Trip search, trip details and seat availability |
-| 9 | Payment provider | Mock by default. Real Bakong only if access arrives by the end of Day 2. |
+| 9 | Payment provider | Bakong KHQR only (the mock provider was removed). SIT for development and testing, production only on the production host. |
 | 10 | Times | UTC in ISO 8601 format. The search `date` is a day in Phnom Penh time (UTC+7). |
 | 11 | Booking → Identity | Booking copies the passenger's name and phone from Identity, so every service talks to at least one other. |
 | 12 | Expiring unpaid bookings | Booking service only. Payment reports verified payments only. |
@@ -141,7 +141,7 @@ Service-specific variables are listed in each file. Real secrets never go into G
 3. Search → trip details → seat availability.
 4. Book 2 seats. The result is `PENDING_PAYMENT`.
 5. A second passenger books the same seat and gets **`409 SEAT_CONFLICT`**. This is the controlled error for the logging demo.
-6. Create the payment → `mock-pay` → `check`. The payment becomes `PAID` and the booking `CONFIRMED`.
+6. Create the payment → pay the KHQR in a Bakong SIT test banking app → `check`. The payment becomes `PAID` and the booking `CONFIRMED`. (No mock-pay: a payment is only ever marked paid after Bakong confirms it.)
 7. View my bookings → cancel one → the seat is available again.
 8. The admin cancels a trip. Booking it then returns `409 TRIP_NOT_BOOKABLE`.
 9. A passenger calls an admin endpoint and gets `403`.

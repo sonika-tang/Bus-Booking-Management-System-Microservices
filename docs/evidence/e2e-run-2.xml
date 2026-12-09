@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Bus Booking - E2E" tests="42" time="1.241">
+  <testsuite name="1 Auth (AS-01, AS-02) / Register passenger A (201)" id="dee57bba-4d1a-472a-bd24-89bea6b08a90" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.100">
+    <testcase name="201 PASSENGER user, no password returned" time="0.100" classname="1AuthAs01As02RegisterPassengerA201"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / Register same email again (409 EMAIL_TAKEN)" id="496e627d-d3b8-4a37-a665-a73399f502d0" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.170">
+    <testcase name="error uses the contract shape" time="0.170" classname="1AuthAs01As02RegisterSameEmailAgain409EmailTaken"/>
+    <testcase name="409 EMAIL_TAKEN" time="0.170" classname="1AuthAs01As02RegisterSameEmailAgain409EmailTaken"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / Register passenger B (201)" id="2455e159-25be-4793-840e-ca4cc8fa30c8" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.133">
+    <testcase name="201" time="0.133" classname="1AuthAs01As02RegisterPassengerB201"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / Login passenger A (200)" id="0e540772-35da-46a5-b937-c58e9e39df3b" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.086">
+    <testcase name="200 Bearer token for a PASSENGER" time="0.086" classname="1AuthAs01As02LoginPassengerA200"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / Login passenger B (200)" id="10a817fc-151e-416a-a725-5302d4fa5653" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.076">
+    <testcase name="200 with a token" time="0.076" classname="1AuthAs01As02LoginPassengerB200"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / Login wrong password (401 INVALID_CREDENTIALS)" id="326992ac-ea4f-4844-a44c-60cde84e174a" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.074">
+    <testcase name="error uses the contract shape" time="0.074" classname="1AuthAs01As02LoginWrongPassword401InvalidCredentials"/>
+    <testcase name="401 INVALID_CREDENTIALS" time="0.074" classname="1AuthAs01As02LoginWrongPassword401InvalidCredentials"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / Login admin (200, role ADMIN)" id="5b864481-dc96-471d-ace8-f2551fe89bc2" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.095">
+    <testcase name="200 token with role ADMIN" time="0.095" classname="1AuthAs01As02LoginAdmin200RoleAdmin"/>
+  </testsuite>
+  <testsuite name="1 Auth (AS-01, AS-02) / My profile (200)" id="770ed695-f5f0-4319-a96d-d7dd02d982be" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.011">
+    <testcase name="200 with my own profile" time="0.011" classname="1AuthAs01As02MyProfile200"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Admin creates a bus (201)" id="ce14fde1-df82-45a0-813f-393e05e5965c" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.065">
+    <testcase name="201 bus" time="0.065" classname="2ScheduleAs03As04As05AdminCreatesABus201"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Admin creates route Siem Reap -> Phnom Penh (201, or 400 if it exists)" id="41aef853-c446-4252-a5fc-ae633dadeeeb" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.024">
+    <testcase name="error uses the contract shape" time="0.024" classname="2ScheduleAs03As04As05AdminCreatesRouteSiemReapPhnomPenh201Or400IfItExists"/>
+    <testcase name="201 on a fresh database, 400 duplicate on later runs" time="0.024" classname="2ScheduleAs03As04As05AdminCreatesRouteSiemReapPhnomPenh201Or400IfItExists"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Admin lists routes (200)" id="344f822b-f445-4adb-8544-4c34bd4ea115" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.013">
+    <testcase name="200 includes Siem Reap -> Phnom Penh" time="0.013" classname="2ScheduleAs03As04As05AdminListsRoutes200"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Admin creates a trip (201 SCHEDULED)" id="b6e3a1d8-466a-4ad9-80fb-14d3ecf7ff82" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.027">
+    <testcase name="201 SCHEDULED, fare in whole KHR" time="0.027" classname="2ScheduleAs03As04As05AdminCreatesATrip201Scheduled"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Search trips (200, includes the new trip, sorted)" id="44370804-1ade-4993-b659-0e0c3fc6dfbf" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.011">
+    <testcase name="200 with the new trip" time="0.011" classname="2ScheduleAs03As04As05SearchTrips200IncludesTheNewTripSorted"/>
+    <testcase name="sorted by departure" time="0.011" classname="2ScheduleAs03As04As05SearchTrips200IncludesTheNewTripSorted"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Search without date (400 VALIDATION_ERROR)" id="95ab8ce7-d81b-45e2-a312-0e1b20b3c81c" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.013">
+    <testcase name="error uses the contract shape" time="0.013" classname="2ScheduleAs03As04As05SearchWithoutDate400ValidationError"/>
+    <testcase name="400 VALIDATION_ERROR" time="0.013" classname="2ScheduleAs03As04As05SearchWithoutDate400ValidationError"/>
+  </testsuite>
+  <testsuite name="2 Schedule (AS-03, AS-04, AS-05) / Trip details (200)" id="ee72047e-e78b-4f9c-b640-4065268faf56" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.015">
+    <testcase name="200 with the trip" time="0.015" classname="2ScheduleAs03As04As05TripDetails200"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Seat availability before booking (200)" id="44782282-0b9a-466b-8b73-f9cd1d0003fa" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.019">
+    <testcase name="200 with seats 14 and 15 free" time="0.019" classname="3BookingAs05As06As07As11SeatAvailabilityBeforeBooking200"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Passenger A books seats 14 and 15 (201 PENDING_PAYMENT)" id="9391e20f-b2d0-4107-b62c-4b0a9a54feba" timestamp="2026-12-08T17:33:48.086Z" tests="3" failures="0" errors="0" time="0.043">
+    <testcase name="201 PENDING_PAYMENT" time="0.043" classname="3BookingAs05As06As07As11PassengerABooksSeats14And15201PendingPayment"/>
+    <testcase name="totalAmount = fare x 2, in KHR" time="0.043" classname="3BookingAs05As06As07As11PassengerABooksSeats14And15201PendingPayment"/>
+    <testcase name="seats held for 5 minutes" time="0.043" classname="3BookingAs05As06As07As11PassengerABooksSeats14And15201PendingPayment"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Seat availability after booking (14 and 15 unavailable)" id="1e1abb87-67b4-404a-bc66-0d568037c9d1" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.009">
+    <testcase name="14 and 15 are unavailable" time="0.009" classname="3BookingAs05As06As07As11SeatAvailabilityAfterBooking14And15Unavailable"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Passenger B books seat 14 (409 SEAT_CONFLICT)" id="52988fef-e388-47b4-971a-1c8fcd9f94c3" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.034">
+    <testcase name="error uses the contract shape" time="0.034" classname="3BookingAs05As06As07As11PassengerBBooksSeat14409SeatConflict"/>
+    <testcase name="409 SEAT_CONFLICT with unavailableSeats [14]" time="0.034" classname="3BookingAs05As06As07As11PassengerBBooksSeat14409SeatConflict"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Passenger A lists my bookings (200, own only)" id="a5fb70cd-9521-4705-a64a-571b23068fc7" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.007">
+    <testcase name="200 includes my booking, and only mine" time="0.007" classname="3BookingAs05As06As07As11PassengerAListsMyBookings200OwnOnly"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Passenger A opens the booking (200)" id="d88ccfae-6311-4000-a35d-501c09ea4b08" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.011">
+    <testcase name="200 with the copied passenger name" time="0.011" classname="3BookingAs05As06As07As11PassengerAOpensTheBooking200"/>
+  </testsuite>
+  <testsuite name="3 Booking (AS-05, AS-06, AS-07, AS-11) / Passenger B opens A's booking (404)" id="f95520e0-53d0-4288-bf64-3eda3fad55ed" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.009">
+    <testcase name="error uses the contract shape" time="0.009" classname="3BookingAs05As06As07As11PassengerBOpensAsBooking404"/>
+    <testcase name="404: another user's booking is hidden" time="0.009" classname="3BookingAs05As06As07As11PassengerBOpensAsBooking404"/>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Passenger A creates a payment (201 PENDING)" id="9801431a-6909-4629-9179-8bcff876cdd5" timestamp="2026-12-08T17:33:48.086Z" tests="4" failures="0" errors="0" time="0.011">
+    <testcase name="201 PENDING" time="0.011" classname="4PaymentAs08As09PassengerACreatesAPayment201Pending"/>
+    <testcase name="amount and currency come from the booking" time="0.011" classname="4PaymentAs08As09PassengerACreatesAPayment201Pending"/>
+    <testcase name="provider is MOCK or BAKONG, MD5 never returned" time="0.011" classname="4PaymentAs08As09PassengerACreatesAPayment201Pending"/>
+    <testcase name="expiresAt = booking holdExpiresAt" time="0.011" classname="4PaymentAs08As09PassengerACreatesAPayment201Pending"/>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Create the payment again (200, same payment)" id="fc9d31c2-ac6e-4bde-bc68-4bc915eb938a" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.026">
+    <testcase name="200 returns the existing PENDING payment" time="0.026" classname="4PaymentAs08As09CreateThePaymentAgain200SamePayment"/>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Passenger B pays for A's booking (404)" id="3f7e18db-ac14-4c1e-989f-17d3d13b142c" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.013">
+    <testcase name="error uses the contract shape" time="0.013" classname="4PaymentAs08As09PassengerBPaysForAsBooking404"/>
+    <testcase name="404: not your booking" time="0.013" classname="4PaymentAs08As09PassengerBPaysForAsBooking404"/>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Mock pay (mock provider only)" id="e2a4ef80-3689-4283-bc40-2419c4e49064" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="1" errors="0" time="0.005">
+    <testcase name="error uses the contract shape" time="0.005" classname="4PaymentAs08As09MockPayMockProviderOnly"/>
+    <testcase name="2xx" time="0.005" classname="4PaymentAs08As09MockPayMockProviderOnly">
+      <failure type="AssertionFailure" message="expected 404 to be within 200..299">
+        <![CDATA[Failed 1 times.]]>
+        <![CDATA[Collection JSON ID: 51a08fe6-27f1-4466-8bae-7cfb0dc8b1a6.]]>
+        <![CDATA[Collection name: Bus Booking - E2E.]]>
+        <![CDATA[Request name: 4 Payment (AS-08, AS-09) / Mock pay (mock provider only).]]>
+        <![CDATA[Test description: 2xx.]]>
+        <![CDATA[Error message: expected 404 to be within 200..299.]]>
+        <![CDATA[Stacktrace: AssertionError: expected 404 to be within 200..299
+   at Object.eval sandbox-script.js:1:26).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Check payment (PAID, booking CONFIRMED)" id="fd7b7c24-e817-48d7-8d49-ca9ec9897a4d" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="1" errors="1" time="0.004">
+    <system-err><![CDATA[Iteration: 0
+
+---
+testScriptError: Cannot read properties of undefined (reading 'paidAt')
+---
+]]></system-err>
+    <testcase name="error uses the contract shape" time="0.004" classname="4PaymentAs08As09CheckPaymentPaidBookingConfirmed"/>
+    <testcase name="200 PAID and bookingStatus CONFIRMED" time="0.004" classname="4PaymentAs08As09CheckPaymentPaidBookingConfirmed">
+      <failure type="AssertionFailure" message="expected response to have status code 200 but got 404">
+        <![CDATA[Failed 1 times.]]>
+        <![CDATA[Collection JSON ID: 51a08fe6-27f1-4466-8bae-7cfb0dc8b1a6.]]>
+        <![CDATA[Collection name: Bus Booking - E2E.]]>
+        <![CDATA[Request name: 4 Payment (AS-08, AS-09) / Check payment (PAID, booking CONFIRMED).]]>
+        <![CDATA[Test description: 200 PAID and bookingStatus CONFIRMED.]]>
+        <![CDATA[Error message: expected response to have status code 200 but got 404.]]>
+        <![CDATA[Stacktrace: AssertionError: expected response to have status code 200 but got 404
+   at Object.eval sandbox-script.js:1:27).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Check again (idempotent, nothing changes)" id="d103cd41-c455-4a9d-af9c-77ad8b617961" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="1" errors="0" time="0.004">
+    <testcase name="error uses the contract shape" time="0.004" classname="4PaymentAs08As09CheckAgainIdempotentNothingChanges"/>
+    <testcase name="still PAID / CONFIRMED with the same paidAt" time="0.004" classname="4PaymentAs08As09CheckAgainIdempotentNothingChanges">
+      <failure type="AssertionFailure" message="expected response to have status code 200 but got 404">
+        <![CDATA[Failed 1 times.]]>
+        <![CDATA[Collection JSON ID: 51a08fe6-27f1-4466-8bae-7cfb0dc8b1a6.]]>
+        <![CDATA[Collection name: Bus Booking - E2E.]]>
+        <![CDATA[Request name: 4 Payment (AS-08, AS-09) / Check again (idempotent, nothing changes).]]>
+        <![CDATA[Test description: still PAID / CONFIRMED with the same paidAt.]]>
+        <![CDATA[Error message: expected response to have status code 200 but got 404.]]>
+        <![CDATA[Stacktrace: AssertionError: expected response to have status code 200 but got 404
+   at Object.eval sandbox-script.js:1:28).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Get payment (200 PAID)" id="570ec293-adfc-4283-979c-fe92cfbff785" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="1" errors="0" time="0.011">
+    <testcase name="200 PAID" time="0.011" classname="4PaymentAs08As09GetPayment200Paid">
+      <failure type="AssertionFailure" message="expected 'PENDING' to deeply equal 'PAID'">
+        <![CDATA[Failed 1 times.]]>
+        <![CDATA[Collection JSON ID: 51a08fe6-27f1-4466-8bae-7cfb0dc8b1a6.]]>
+        <![CDATA[Collection name: Bus Booking - E2E.]]>
+        <![CDATA[Request name: 4 Payment (AS-08, AS-09) / Get payment (200 PAID).]]>
+        <![CDATA[Test description: 200 PAID.]]>
+        <![CDATA[Error message: expected 'PENDING' to deeply equal 'PAID'.]]>
+        <![CDATA[Stacktrace: AssertionError: expected 'PENDING' to deeply equal 'PAID'
+   at Object.eval sandbox-script.js:1:29).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="4 Payment (AS-08, AS-09) / Booking is CONFIRMED (200)" id="65635a38-444b-4250-8b3a-0823ff2fdfff" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="1" errors="0" time="0.009">
+    <testcase name="CONFIRMED with confirmedAt" time="0.009" classname="4PaymentAs08As09BookingIsConfirmed200">
+      <failure type="AssertionFailure" message="expected 'PENDING_PAYMENT' to deeply equal 'CONFIRMED'">
+        <![CDATA[Failed 1 times.]]>
+        <![CDATA[Collection JSON ID: 51a08fe6-27f1-4466-8bae-7cfb0dc8b1a6.]]>
+        <![CDATA[Collection name: Bus Booking - E2E.]]>
+        <![CDATA[Request name: 4 Payment (AS-08, AS-09) / Booking is CONFIRMED (200).]]>
+        <![CDATA[Test description: CONFIRMED with confirmedAt.]]>
+        <![CDATA[Error message: expected 'PENDING_PAYMENT' to deeply equal 'CONFIRMED'.]]>
+        <![CDATA[Stacktrace: AssertionError: expected 'PENDING_PAYMENT' to deeply equal 'CONFIRMED'
+   at Object.eval sandbox-script.js:1:30).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Passenger A cancels the confirmed booking (200 CANCELLED)" id="3583e367-ef93-496b-aba9-57b41b939037" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.020">
+    <testcase name="200 CANCELLED with cancelledAt" time="0.020" classname="5CancelAndAccessRulesAs12ToAs15PassengerACancelsTheConfirmedBooking200Cancelled"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Seats 14 and 15 are free again" id="e34ea5d9-9608-475e-a2b6-a7e1b77b1bc9" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.013">
+    <testcase name="14 and 15 available" time="0.013" classname="5CancelAndAccessRulesAs12ToAs15Seats14And15AreFreeAgain"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Cancel again (409 BOOKING_NOT_CANCELLABLE)" id="f16e6c76-efb9-4fe9-89f9-3644ee648efa" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="error uses the contract shape" time="0.005" classname="5CancelAndAccessRulesAs12ToAs15CancelAgain409BookingNotCancellable"/>
+    <testcase name="409 BOOKING_NOT_CANCELLABLE" time="0.005" classname="5CancelAndAccessRulesAs12ToAs15CancelAgain409BookingNotCancellable"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Payment stays PAID (no refund)" id="6f49f2fc-f605-48f9-b288-f1f915314be2" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="1" errors="0" time="0.014">
+    <testcase name="still PAID" time="0.014" classname="5CancelAndAccessRulesAs12ToAs15PaymentStaysPaidNoRefund">
+      <failure type="AssertionFailure" message="expected 'PENDING' to deeply equal 'PAID'">
+        <![CDATA[Failed 1 times.]]>
+        <![CDATA[Collection JSON ID: 51a08fe6-27f1-4466-8bae-7cfb0dc8b1a6.]]>
+        <![CDATA[Collection name: Bus Booking - E2E.]]>
+        <![CDATA[Request name: 5 Cancel and access rules (AS-12 to AS-15) / Payment stays PAID (no refund).]]>
+        <![CDATA[Test description: still PAID.]]>
+        <![CDATA[Error message: expected 'PENDING' to deeply equal 'PAID'.]]>
+        <![CDATA[Stacktrace: AssertionError: expected 'PENDING' to deeply equal 'PAID'
+   at Object.eval sandbox-script.js:1:34).]]>
+      </failure>
+    </testcase>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Admin cancels the trip (200 CANCELLED)" id="ace3381c-03cb-4284-91af-52e838f4c36f" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.017">
+    <testcase name="200 CANCELLED" time="0.017" classname="5CancelAndAccessRulesAs12ToAs15AdminCancelsTheTrip200Cancelled"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Cancelled trip is gone from search" id="37bb9ea0-5443-4cd2-8705-c3b0cc039c63" timestamp="2026-12-08T17:33:48.086Z" tests="1" failures="0" errors="0" time="0.004">
+    <testcase name="not in search results" time="0.004" classname="5CancelAndAccessRulesAs12ToAs15CancelledTripIsGoneFromSearch"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Passenger B books the cancelled trip (409 TRIP_NOT_BOOKABLE)" id="08fda16a-3239-4f55-aced-1f90616df987" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.018">
+    <testcase name="error uses the contract shape" time="0.018" classname="5CancelAndAccessRulesAs12ToAs15PassengerBBooksTheCancelledTrip409TripNotBookable"/>
+    <testcase name="409 TRIP_NOT_BOOKABLE" time="0.018" classname="5CancelAndAccessRulesAs12ToAs15PassengerBBooksTheCancelledTrip409TripNotBookable"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Passenger calls a Schedule admin endpoint (403)" id="d9f2789e-50db-488c-ad35-acc403182608" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="error uses the contract shape" time="0.006" classname="5CancelAndAccessRulesAs12ToAs15PassengerCallsAScheduleAdminEndpoint403"/>
+    <testcase name="403 FORBIDDEN" time="0.006" classname="5CancelAndAccessRulesAs12ToAs15PassengerCallsAScheduleAdminEndpoint403"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Passenger calls a Booking admin endpoint (403)" id="f60992fa-6d5f-4696-a26e-99a71648791e" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="error uses the contract shape" time="0.005" classname="5CancelAndAccessRulesAs12ToAs15PassengerCallsABookingAdminEndpoint403"/>
+    <testcase name="403 FORBIDDEN" time="0.005" classname="5CancelAndAccessRulesAs12ToAs15PassengerCallsABookingAdminEndpoint403"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / No token on an admin endpoint (401)" id="44fba18c-c077-4eb8-931a-3a203c2bc656" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="error uses the contract shape" time="0.006" classname="5CancelAndAccessRulesAs12ToAs15NoTokenOnAnAdminEndpoint401"/>
+    <testcase name="401 UNAUTHORIZED" time="0.006" classname="5CancelAndAccessRulesAs12ToAs15NoTokenOnAnAdminEndpoint401"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Internal endpoint through the gateway (404)" id="090b608f-bc0c-46a4-af05-a2605acb0ec8" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.002">
+    <testcase name="error uses the contract shape" time="0.002" classname="5CancelAndAccessRulesAs12ToAs15InternalEndpointThroughTheGateway404"/>
+    <testcase name="404: never exposed" time="0.002" classname="5CancelAndAccessRulesAs12ToAs15InternalEndpointThroughTheGateway404"/>
+  </testsuite>
+  <testsuite name="5 Cancel and access rules (AS-12 to AS-15) / Metrics through the gateway (404)" id="75aa16f8-9698-4692-940b-dbfeb7db4b3f" timestamp="2026-12-08T17:33:48.086Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="error uses the contract shape" time="0.003" classname="5CancelAndAccessRulesAs12ToAs15MetricsThroughTheGateway404"/>
+    <testcase name="404: never exposed" time="0.003" classname="5CancelAndAccessRulesAs12ToAs15MetricsThroughTheGateway404"/>
+  </testsuite>
+</testsuites>

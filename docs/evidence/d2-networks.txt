@@ -1,0 +1,4 @@
+﻿bus-booking_booking-data : bus-booking-booking-db-1 bus-booking-booking-service-1 
+bus-booking_identity-data : bus-booking-identity-db-1 bus-booking-identity-service-1 
+bus-booking_payment-data : bus-booking-payment-service-1 bus-booking-payment-db-1 
+bus-booking_schedule-data : bus-booking-schedule-db-1 bus-booking-schedule-service-1 

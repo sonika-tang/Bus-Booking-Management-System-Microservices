@@ -43,7 +43,7 @@ E2E totals (both runs identical): 43 requests, 65 assertions, 6 failed. All fail
 | D1 | 4 services calling each other | ✅ One request ID logged by gateway, booking, schedule and identity | [d7-loki-request-trace.png](evidence/d7-loki-request-trace.png), [architecture diagram](micro_service_architecture_diagram.png) |
 | D2 | One database per service | ✅ 4 private `*-data` networks, each with only its service and its database | [d2-networks.txt](evidence/d2-networks.txt) |
 | D3 | Stack starts from a clean checkout | ✅ All containers healthy after `up --build -d` on fresh volumes | [d3-compose-ps.txt](evidence/d3-compose-ps.txt) |
-| D4 | CI runs tests and builds images | ⚠️ All checks green on #42 (16/16). Since #44, `Test (frontend)` fails on `main` (section 4). | [d4-ci-green-pr42.png](evidence/d4-ci-green-pr42.png), [d4-ci-test-run.png](evidence/d4-ci-test-run.png) |
+| D4 | CI runs tests and builds images | ⚠️ All checks green on #42 (16/16). Since #44, `Test (frontend)` fails on `main` (#46). | [d4-ci-green-pr42.png](evidence/d4-ci-green-pr42.png), [d4-ci-test-run.png](evidence/d4-ci-test-run.png) |
 | D5 | Versioned images in a registry | ✅ 5 images in ghcr.io, tagged with the commit SHA and `latest` | [d5-registry-packages.png](evidence/d5-registry-packages.png), [d5-registry-schedule-tags.png](evidence/d5-registry-schedule-tags.png) |
 | D6 | Deployed to the cloud | ⚠️ Public URL works, `healthcheck.sh http://34.87.124.138` passes, and the read-only scenarios pass on the VM. The full E2E on the VM is not run yet (section 3). | [d6-deploy-run.png](evidence/d6-deploy-run.png), [d6-vm-frontend.png](evidence/d6-vm-frontend.png), [d6-vm-health.txt](evidence/d6-vm-health.txt) |
 | D7 | Centralized logs | ✅ Loki: one `409` request followed across 4 containers by `requestId` | [d7-loki-request-trace.png](evidence/d7-loki-request-trace.png), [d7-loki-409-detail.png](evidence/d7-loki-409-detail.png) |
@@ -71,5 +71,5 @@ These checks only read data, so they change nothing on the VM.
 
 | Bug | Owner | Status |
 |---|---|---|
-| Payment `check` and `mock-pay` endpoints missing (blocks AS-09) | Payment (#9) | Open |
-| Frontend CI test `auth.test.jsx > returns to login when the token expires while the page is open` fails on `main`. Cause: in `AuthProvider.jsx` the expiry `setTimeout` can fire ~1 ms before `Date.now()` reaches `expiresAt`; the check is then false and the timer isn't rescheduled, so the session never expires on its own. | Frontend | To report |
+| Payment `check` and `mock-pay` endpoints missing (blocks AS-09) | Payment (#9) | Fix in PR #45, not merged yet |
+| Frontend CI test `auth.test.jsx > returns to login when the token expires while the page is open` fails on `main`. Cause: in `AuthProvider.jsx` the expiry `setTimeout` can fire ~1 ms before `Date.now()` reaches `expiresAt`; the check is then false and the timer isn't rescheduled, so the session never expires on its own. | Frontend | Open: #46 |

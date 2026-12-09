@@ -4,6 +4,18 @@ An online bus ticketing platform for Cambodia, built as four Node.js microservic
 
 The project is a university DevOps course project. Alongside the application, it demonstrates containerization, CI/CD, cloud deployment, centralized logging and metrics.
 
+## Live demo
+
+| | |
+|---|---|
+| **Web app** | http://34.87.124.138 |
+| **Health** | http://34.87.124.138/health, plus `/health/identity`, `/health/schedule`, `/health/booking`, `/health/payment`, `/health/frontend` |
+| **Grafana** | http://34.87.124.138:3000 (password protected) |
+| **Images** | [GHCR packages](https://github.com/sonika-tang?tab=packages): `ghcr.io/sonika-tang/bus-booking-<service>:<commit-sha>` |
+| **Demo steps** | [docs/demo-script.md](docs/demo-script.md) |
+
+Payments are real: Bakong KHQR in production, so a booking is confirmed only after a real payment. All trips, buses and prices are demo data. To run it yourself, see [Getting started](#getting-started).
+
 ## Overview
 
 At the ticket counter it's hard to see live seat availability, and the same seat can be sold twice. This system replaces that with an online flow:

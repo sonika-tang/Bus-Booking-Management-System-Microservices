@@ -36,7 +36,7 @@ Steps 9 to 11 need the admin and Grafana passwords. They are never shown on scre
 
 | Problem | Switch to |
 |---|---|
-| VM or network down | The laptop: http://localhost:8080, same steps. Payments work only with the Bakong SIT settings in the laptop's `.env`. |
-| Bakong down at step 7 | Play the recording of a real payment on the VM (booking `BK-5E9J2M`, 100 KHR, `Confirmed`). |
+| VM or network down | The laptop: http://localhost:8080, steps 1 to 6 and 8 to 9. Payments aren't set up on the laptop (team decision: payments are tested on the VM only), so for step 7 play the recording. |
+| Bakong down at step 7 | Play the recording of a real payment on the VM (booking `BK-5E9J2M`, 100 KHR, `Confirmed`). It's kept in the team's Telegram group, not in Git (104 MB). |
 
 There is no mock payment to fall back to: since #45, Bakong is the only provider.

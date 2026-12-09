@@ -53,6 +53,7 @@ Bakong KHQR is the only payment provider. There is no mock, no fallback and no w
 | `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | ≤ 25 and ≤ 15 characters | same |
 | `BAKONG_MERCHANT_ID`, `BAKONG_ACQUIRING_BANK` | merchant type only (≤ 32 characters each) | same |
 | `PAYMENT_QR_EXPIRY_MINUTES` | optional, 1–10 (default 10) | same |
+| `PAYMENT_QR_HOLD_BUFFER_SECONDS` | optional, 0–120 (default 60) | same |
 
 - The token comes from the NBC Open API site (register, then verify by email) and expires after **90 days**.
 - `BAKONG_API_URL` must be `https` (plain `http` only for `localhost`, for a local stub), without credentials in it. The startup log names the environment (`sit`, `production` or `custom`), never the token.
@@ -171,7 +172,7 @@ The network calls never run while the booking's payments are locked. Every chang
 
 - **More than one `PAID` payment per booking is allowed.** A passenger can pay an old QR at the last second and then a new one: both are real money, so both are recorded. `recordVerifiedPayment` (in `verification.service.js`) locks the booking's payments, never overwrites a `PAID` one, records a transaction hash only once, and sets `needs_reconciliation` on every extra `PAID` payment. Staff refund it by hand.
 - **Creating a payment** runs in one transaction that locks the booking's payments, so it can't race a confirmation. The hold is checked again just before the QR is made: if it has run out, the answer is `409 BOOKING_NOT_PAYABLE` and nothing is stored.
-- **QR lifetime:** at most `PAYMENT_QR_EXPIRY_MINUTES` (default 10, the NBC maximum). With the default 5-minute hold the QR expires with the hold; with a longer hold it expires that many minutes after creation, and the next `POST /api/payments` makes a new one.
+- **QR lifetime:** at most `PAYMENT_QR_EXPIRY_MINUTES` (default 10, the NBC maximum). The QR ends `PAYMENT_QR_HOLD_BUFFER_SECONDS` (default 60) before the hold, so a last-moment payment is seen and dated before the hold ends (with the default 5-minute hold, the QR lives 4 minutes); with a longer hold it expires that many minutes after creation, and the next `POST /api/payments` makes a new one.
 - **Bakong token lifetime:** 90 days. NBC emails a reminder 3 days before; renew it on the Bakong Open API site and update `.env`.
 - **Legacy `MOCK` rows:** the database enum keeps `MOCK` for payments stored before the mock provider was removed (no migration). Such a row is never sent to Bakong or listed by the job; a pending one is never returned by `POST /api/payments`: it is marked `EXPIRED` (kept as history) and a `BAKONG` one is made.
 - **Metrics** (`utils/serviceMetrics.js`, on `/metrics`): `payments_total{status,provider}` counts committed status changes (`PENDING` = created); `payment_provider_requests_total{provider,result}` counts provider checks (`PAID`, `NOT_FOUND`, `FAILED`, `error`, `invalid`); `payment_provider_request_duration_seconds{provider}`. Labels never hold an ID, md5, hash or token.

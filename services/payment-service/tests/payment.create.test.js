@@ -90,7 +90,8 @@ describe('Bakong provider', () => {
         currency: 'KHR',
         status: 'PENDING',
         provider: 'BAKONG',
-        expiresAt: holdExpiresAt,
+        // PAYMENT_QR_HOLD_BUFFER_SECONDS (default 60) before the hold ends.
+        expiresAt: new Date(new Date(holdExpiresAt).getTime() - 60_000).toISOString(),
         paidAt: null,
       });
       expect(data.paymentReference).toMatch(/^PAY-[2-9A-HJ-NP-Z]{8}$/);
@@ -145,6 +146,23 @@ describe('Bakong provider', () => {
       expectNotPayable(await create());
     });
 
+    // Issue #9 audit, E1: a QR must leave PAYMENT_QR_HOLD_BUFFER_SECONDS (60) between its deadline and the hold.
+    it('409 and no QR when only the buffer (60 s) or less is left on the hold', async () => {
+      now = new Date(new Date(holdExpiresAt).getTime() - 60_000);
+      expectNotPayable(await create());
+      now = new Date(new Date(holdExpiresAt).getTime() - 30_000);
+      expectNotPayable(await create());
+      expect(provider.createQr).not.toHaveBeenCalled();
+      expect(table.rows).toHaveLength(0);
+    });
+
+    it('201 with a short QR when just over the buffer is left: it still ends 60 s before the hold', async () => {
+      now = new Date(new Date(holdExpiresAt).getTime() - 61_000);
+      const res = await create();
+      expect(res.status).toBe(201);
+      expect(res.body.data.expiresAt).toBe(new Date(new Date(holdExpiresAt).getTime() - 60_000).toISOString());
+    });
+
     it('409, no QR and no payment when the hold expires between the Booking check and the QR', async () => {
       table.hooks.onLock = afterHold; // e.g. while waiting for the lock
       expectNotPayable(await create());
@@ -177,13 +195,13 @@ describe('Bakong provider', () => {
       });
     const qrExpiry = (qrString) => Number(BakongKHQR.decode(qrString).data.expirationTimestamp);
 
-    it('a 5-minute hold: the QR expires with the hold', async () => {
+    it('a 5-minute hold: the QR expires 60 seconds before the hold (PAYMENT_QR_HOLD_BUFFER_SECONDS)', async () => {
       holdFor(5 * 60_000);
       const res = await create();
-      const hold = new Date(now.getTime() + 5 * 60_000);
-      expect(res.body.data.expiresAt).toBe(hold.toISOString());
-      expect(table.rows[0].expires_at).toEqual(hold);
-      expect(qrExpiry(res.body.data.qrString)).toBe(hold.getTime());
+      const deadline = new Date(now.getTime() + 5 * 60_000 - 60_000);
+      expect(res.body.data.expiresAt).toBe(deadline.toISOString());
+      expect(table.rows[0].expires_at).toEqual(deadline);
+      expect(qrExpiry(res.body.data.qrString)).toBe(deadline.getTime());
     });
 
     it('a 30-minute hold: the QR, the payment and the stored row expire 10 minutes after creation', async () => {
@@ -389,6 +407,29 @@ describe('PAYMENT_QR_EXPIRY_MINUTES', () => {
     expect(res.status).toBe(201);
     expect(new Date(res.body.data.expiresAt).getTime()).toBe(cap);
     expect(Number(BakongKHQR.decode(res.body.data.qrString).data.expirationTimestamp)).toBe(cap);
+  });
+});
+
+describe('PAYMENT_QR_HOLD_BUFFER_SECONDS', () => {
+  afterEach(() => {
+    delete process.env.PAYMENT_QR_HOLD_BUFFER_SECONDS;
+  });
+
+  it.each([
+    ['0', 0],
+    ['120', 120_000],
+  ])('%s: the QR ends that long before a 5-minute hold', async (value, bufferMs) => {
+    jest.restoreAllMocks();
+    jest.resetAllMocks();
+    load({ PAYMENT_QR_HOLD_BUFFER_SECONDS: value });
+    const now = new Date(Date.now());
+    jest.spyOn(clock, 'now').mockImplementation(() => new Date(now));
+    const hold = now.getTime() + 5 * 60_000;
+    bookingClient.getBooking.mockResolvedValue({ ...booking, holdExpiresAt: new Date(hold).toISOString() });
+    const res = await create();
+    expect(res.status).toBe(201);
+    expect(new Date(res.body.data.expiresAt).getTime()).toBe(hold - bufferMs);
+    expect(Number(BakongKHQR.decode(res.body.data.qrString).data.expirationTimestamp)).toBe(hold - bufferMs);
   });
 });
 

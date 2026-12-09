@@ -154,6 +154,23 @@ describe('PAYMENT_QR_EXPIRY_MINUTES', () => {
   });
 });
 
+describe('PAYMENT_QR_HOLD_BUFFER_SECONDS', () => {
+  it('defaults to 60', () => {
+    expect(load({}).qrHoldBufferSeconds).toBe(60);
+  });
+
+  it.each(['-1', '121', 'a minute'])('refuses %s (0 to 120 only)', (value) => {
+    expect(() => load({ PAYMENT_QR_HOLD_BUFFER_SECONDS: value })).toThrow('PAYMENT_QR_HOLD_BUFFER_SECONDS');
+  });
+
+  it.each([
+    ['0', 0],
+    ['120', 120],
+  ])('accepts %s', (value, expected) => {
+    expect(load({ PAYMENT_QR_HOLD_BUFFER_SECONDS: value }).qrHoldBufferSeconds).toBe(expected);
+  });
+});
+
 it('still checks the general settings', () => {
   expect(() => load({ BOOKING_SERVICE_URL: '' })).toThrow('BOOKING_SERVICE_URL');
   expect(() => load({ JWT_SECRET: '' })).toThrow('JWT_SECRET');

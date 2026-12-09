@@ -48,9 +48,12 @@ function notPayable({ bookingId, requestId, reason }) {
   return new AppError(409, 'BOOKING_NOT_PAYABLE', 'This booking cannot be paid.');
 }
 
-function assertHoldValid(booking, requestId, now = clock.now()) {
-  if (booking.expiresAt <= now) {
-    throw notPayable({ bookingId: booking.bookingId, requestId, reason: 'hold_expired' });
+// A QR can still be made only if its deadline (see qrDeadline) is in the future: the hold must last longer than
+// PAYMENT_QR_HOLD_BUFFER_SECONDS from now.
+function assertQrPossible(booking, requestId, now = clock.now()) {
+  if (qrDeadline(booking.expiresAt, now) <= now) {
+    const reason = booking.expiresAt <= now ? 'hold_expired' : 'hold_ending';
+    throw notPayable({ bookingId: booking.bookingId, requestId, reason });
   }
 }
 
@@ -76,7 +79,7 @@ async function getPayableBooking({ bookingId, userId, requestId }) {
   }
 
   const payable = { ...booking, expiresAt };
-  assertHoldValid(payable, requestId);
+  assertQrPossible(payable, requestId);
   return payable;
 }
 
@@ -87,18 +90,26 @@ function isReusable(pending, now) {
   return pending.expires_at > now && pending.provider === provider.name;
 }
 
-// NBC QR Payment Integration guide: "The QR code time-out shall not exceed 10 mins." The QR expires with the
-// hold, or PAYMENT_QR_EXPIRY_MINUTES (1-10, default 10) after it is made if the hold is longer. A passenger whose QR
-// expires while the hold still runs gets a new one on the next POST /api/payments.
+// NBC QR Payment Integration guide: "The QR code time-out shall not exceed 10 mins." The QR expires
+// PAYMENT_QR_HOLD_BUFFER_SECONDS (0-120, default 60) before the hold ends, or PAYMENT_QR_EXPIRY_MINUTES (1-10,
+// default 10) after it is made, whichever is earlier. A passenger whose QR expires while the hold still runs gets a
+// new one on the next POST /api/payments.
+//
+// The buffer exists because Booking confirms only while the hold runs (or, after it, only if paidAt was before the
+// hold ended and the seats are still this booking's). Bakong usually gives no payment time, so paidAt is the time
+// the payment is first seen here: a payment made at the very end of the hold would be seen, and so dated, after
+// it, and Booking would refuse it. Ending the QR earlier leaves time for the next check to see the payment first.
 const MAX_QR_LIFETIME_MS = config.qrExpiryMinutes * 60_000;
-const qrDeadline = (holdExpiresAt, now) =>
-  new Date(Math.min(holdExpiresAt.getTime(), now.getTime() + MAX_QR_LIFETIME_MS));
+const HOLD_BUFFER_MS = config.qrHoldBufferSeconds * 1000;
+function qrDeadline(holdExpiresAt, now) {
+  return new Date(Math.min(holdExpiresAt.getTime() - HOLD_BUFFER_MS, now.getTime() + MAX_QR_LIFETIME_MS));
+}
 
 async function insertPayment(tx, booking, requestId) {
-  // Last check before the QR: the hold may have run out while this request waited for Booking or the lock.
-  // Bakong refuses an expired QR (and the KHQR SDK refuses to make one).
+  // Last check before the QR: the hold may have run out (or come within the buffer) while this request waited for
+  // Booking or the lock. Bakong refuses an expired QR (and the KHQR SDK refuses to make one).
   const now = clock.now();
-  assertHoldValid(booking, requestId, now);
+  assertQrPossible(booking, requestId, now);
   const expiresAt = qrDeadline(booking.expiresAt, now);
 
   const paymentId = randomUUID();

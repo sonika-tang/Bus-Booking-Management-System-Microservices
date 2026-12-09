@@ -92,6 +92,9 @@ module.exports = {
 
   // QR lifetime in minutes, also capped by the booking's seat hold. NBC: a QR may not live longer than 10 minutes.
   qrExpiryMinutes: bounded('PAYMENT_QR_EXPIRY_MINUTES', 10, 1, 10),
+  // The QR stops being payable this many seconds before the seat hold ends, so a payment made at the last moment
+  // is still verified, recorded (paidAt) and sent to Booking while the hold runs (issue #9 audit, E1).
+  qrHoldBufferSeconds: bounded('PAYMENT_QR_HOLD_BUFFER_SECONDS', 60, 0, 120),
   // At most one provider check per payment in this many seconds: POST .../check, the job and every replica together.
   providerMinCheckSeconds: bounded('PAYMENT_PROVIDER_MIN_CHECK_SECONDS', 3, 0, 300),
   // Background job (src/jobs): checks payments nobody is polling any more, and retries telling Booking.

@@ -32,7 +32,7 @@ There is no `mock-pay` endpoint: the mock provider was removed, and a payment is
 1. **Get the booking** from Booking with `GET /internal/bookings/:bookingId`. Its `userId` must match the token's `sub`, or the response is `404`.
 2. **Check it can be paid.** The booking must be `PENDING_PAYMENT` with an unexpired hold, or the response is `409 BOOKING_NOT_PAYABLE`. The hold is checked again just before the QR is made; if it has run out by then, the response is also `409` and no payment is stored.
 3. **Take the amount from the booking.** `amount` and `currency` come from the booking, **never from the client**.
-4. **Match the expiry to the hold, at most 10 minutes.** `expiresAt` is the booking's `holdExpiresAt`, or 10 minutes after the payment is created if the hold is longer: NBC requires that "the QR code time-out shall not exceed 10 mins". The KHQR carries the same expiry.
+4. **End the QR before the hold, at most 10 minutes.** `expiresAt` is `PAYMENT_QR_HOLD_BUFFER_SECONDS` (default 60) before the booking's `holdExpiresAt`, or 10 minutes after the payment is created if that is earlier. The buffer lets a payment made at the last moment be seen, and dated (`paidAt`), before the hold ends. With less than the buffer left on the hold, the response is `409 BOOKING_NOT_PAYABLE`. NBC requires that "the QR code time-out shall not exceed 10 mins". The KHQR carries the same expiry.
 5. **Don't create duplicates.** If an unexpired `PENDING` payment already exists for this booking, return it (`200`). The database enforces this for simultaneous requests. A pending legacy `MOCK` payment (stored before the mock provider was removed) is not returned: it becomes `EXPIRED` and a new `BAKONG` payment is created (`201`).
 
 If the booking already has a `PAID` payment, the response is `409 BOOKING_NOT_PAYABLE`, even when Booking hasn't been told about it yet. The passenger must not be charged twice.
@@ -66,7 +66,7 @@ If the booking already has a `PAID` payment, the response is `409 BOOKING_NOT_PA
 
 - `qrString` is a dynamic KHQR (EMVCo) string; `qrImage` is a PNG of it.
 - `provider` is always `"BAKONG"` for new payments (`"MOCK"` only on legacy rows created before the mock was removed).
-- Times keep milliseconds, so `expiresAt` equals the booking's `holdExpiresAt` exactly (when the hold is `PAYMENT_QR_EXPIRY_MINUTES`, default 10, or less). A QR never lives longer than 10 minutes.
+- Times keep milliseconds, so `expiresAt` is exactly `PAYMENT_QR_HOLD_BUFFER_SECONDS` before the booking's `holdExpiresAt` (unless `PAYMENT_QR_EXPIRY_MINUTES`, default 10, ends it earlier). A QR never lives longer than 10 minutes.
 
 The response from `check` also includes `bookingNotified` (`true` once Booking has answered for this payment) and `bookingStatus`: `"CONFIRMED"` once Booking accepted this payment, otherwise `null`.
 

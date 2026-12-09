@@ -39,7 +39,7 @@ function load() {
 
   // Booking: GET /internal/bookings/:id answers a payable booking; POST .../payment-result answers bookingAnswer().
   bookingAnswer = confirmed;
-  callService.mockImplementation(async ({ method = 'GET' }) =>
+  callService.mockImplementation(async ({ method = 'GET', body }) =>
     method === 'GET'
       ? {
           status: 200,
@@ -55,7 +55,7 @@ function load() {
             },
           },
         }
-      : bookingAnswer(),
+      : bookingAnswer(body),
   );
 }
 
@@ -706,5 +706,108 @@ describe('provider failures', () => {
     expect(error).toHaveBeenCalled();
     expect(JSON.stringify(error.mock.calls)).not.toContain(payment.md5);
     expect(JSON.stringify(error.mock.calls)).not.toContain('socket hang up');
+  });
+});
+
+// Issue #9 audit, E1: a payment made at the end of the hold must reach Booking dated before the hold ended.
+// The QR ends PAYMENT_QR_HOLD_BUFFER_SECONDS (60) before the hold (payment.create.test.js). Bakong usually gives no
+// payment time, so paidAt is when Payment first sees the payment. This Booking stub applies Booking's rule
+// (booking.service.js, tested in booking-service/tests/internal.test.js): confirm if min(now, paidAt) is before the
+// hold ended and the seats are still the booking's; otherwise 409.
+describe('a payment at the end of the hold (E1)', () => {
+  const BUFFER_MS = 60_000;
+  let qrDeadline, hold, seatsKept;
+
+  beforeEach(() => {
+    qrDeadline = new Date(now.getTime() + 4 * 60_000);
+    hold = new Date(qrDeadline.getTime() + BUFFER_MS);
+    seatsKept = true;
+    bookingAnswer = (body) => {
+      const paidAt = new Date(body.paidAt);
+      const judgedAt = paidAt < now ? paidAt : now;
+      return judgedAt < hold && seatsKept ? confirmed() : conflict();
+    };
+  });
+  const addQr = () => addPayment({ expiresAt: qrDeadline });
+  const at = (date, ms) => new Date(date.getTime() + ms);
+
+  it('paid 1 ms before the QR deadline, seen by the next 5-second poll: dated before the hold, CONFIRMED', async () => {
+    const payment = await addQr();
+    now = at(qrDeadline, -3_000);
+    expect((await check()).status).toBe('PENDING'); // last poll before paying
+    pay(payment); // the passenger pays at qrDeadline - 1 ms
+    now = at(qrDeadline, 2_000); // next poll, after the QR expired but well before the hold
+
+    const result = await check();
+    expect(result).toMatchObject({ status: 'PAID', bookingNotified: true, bookingStatus: 'CONFIRMED' });
+    expect(new Date(bookingPosts()[0][0].body.paidAt).getTime()).toBeLessThan(hold.getTime());
+    expect(row()).toMatchObject({ status: 'PAID', booking_notified: 1, needs_reconciliation: 0 });
+  });
+
+  it('the passenger left: the background job (every 30 s) still sees it before the hold ends', async () => {
+    pay(await addQr());
+    now = at(qrDeadline, 30_000); // a whole job interval later
+    const { row: processed, bookingOutcome } = await verification.processPayment({ paymentId, requestId: 'job-1' });
+    expect(bookingOutcome).toBe('CONFIRMED');
+    expect(processed.paid_at.getTime()).toBeLessThan(hold.getTime());
+    expect(processed).toMatchObject({ status: 'PAID', booking_notified: 1, needs_reconciliation: 0 });
+  });
+
+  it('Booking unavailable near the deadline, retried after the hold ended: the original paidAt is resent, CONFIRMED', async () => {
+    pay(await addQr());
+    const checkStatus = jest.spyOn(provider, 'checkStatus');
+    const decide = bookingAnswer;
+    bookingAnswer = unavailable;
+    now = at(hold, -10_000);
+    expect(await check()).toMatchObject({ status: 'PAID', bookingNotified: false, bookingStatus: null });
+    const firstPaidAt = row().paid_at;
+    expect(firstPaidAt).toEqual(at(hold, -10_000));
+
+    bookingAnswer = decide;
+    now = at(hold, 45_000); // Booking back, 45 s after the hold ended
+    expect(await check()).toMatchObject({ status: 'PAID', bookingNotified: true, bookingStatus: 'CONFIRMED' });
+    expect(bookingPosts()).toHaveLength(2);
+    expect(bookingPosts()[1][0].body).toEqual(bookingPosts()[0][0].body); // same paidAt, not the retry time
+    expect(row()).toMatchObject({ paid_at: firstPaidAt, needs_reconciliation: 0 });
+    expect(checkStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('paid in time, but the seats were taken by another booking before Booking heard: refused, flagged, not resent', async () => {
+    pay(await addQr());
+    seatsKept = false;
+    now = at(hold, 20_000);
+    expect(await check()).toMatchObject({ status: 'PAID', bookingNotified: true, bookingStatus: null });
+    expect(row()).toMatchObject({ needs_reconciliation: 1 });
+    await check();
+    expect(bookingPosts()).toHaveLength(1);
+  });
+
+  it('paid after the hold ended (Bakong time after the hold): refused, flagged, never backdated', async () => {
+    const payment = await addPayment({ expiresAt: qrDeadline, status: 'EXPIRED' });
+    pay(payment, { paidAt: at(hold, 5_000) });
+    now = at(hold, 10_000);
+    expect(await check()).toMatchObject({ status: 'PAID', bookingNotified: true, bookingStatus: null });
+    expect(bookingPosts()[0][0].body.paidAt).toBe(at(hold, 5_000).toISOString());
+    expect(row()).toMatchObject({ needs_reconciliation: 1 });
+  });
+
+  it('root cause: with the QR ending exactly at the hold (no buffer), a last-moment payment is dated after it', async () => {
+    const payment = await addPayment({ expiresAt: hold }); // the old rule: QR deadline = hold
+    pay(payment); // paid at hold - 1 ms; Bakong gives no time
+    now = at(hold, 4_000); // the next poll sees it after the hold
+    expect(await check()).toMatchObject({ status: 'PAID', bookingStatus: null });
+    expect(new Date(bookingPosts()[0][0].body.paidAt).getTime()).toBeGreaterThan(hold.getTime());
+    expect(row()).toMatchObject({ needs_reconciliation: 1 }); // a refund by hand: what the buffer prevents
+  });
+
+  it('duplicate checks after confirmation send nothing more to Booking', async () => {
+    pay(await addQr());
+    now = at(qrDeadline, 2_000);
+    await check();
+    for (let i = 1; i <= 3; i += 1) {
+      now = at(qrDeadline, 2_000 + i * 5_000);
+      expect(await check()).toMatchObject({ status: 'PAID', bookingStatus: 'CONFIRMED' });
+    }
+    expect(bookingPosts()).toHaveLength(1);
   });
 });

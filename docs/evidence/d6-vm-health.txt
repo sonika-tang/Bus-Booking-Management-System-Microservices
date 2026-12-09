@@ -1,0 +1,6 @@
+﻿/health -> {"status":"ok","service":"gateway"} HTTP 200
+/health/identity -> {"status":"ok","service":"identity-service","db":"ok"} HTTP 200
+/health/schedule -> {"status":"ok","service":"schedule-service","db":"ok"} HTTP 200
+/health/booking -> {"status":"ok","service":"booking-service","db":"ok"} HTTP 200
+/health/payment -> {"status":"ok","service":"payment-service","db":"ok"} HTTP 200
+/health/frontend -> {"status":"ok","service":"frontend"} HTTP 200

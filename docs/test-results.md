@@ -8,7 +8,7 @@
 | **Code tested** | `13e93c4` (same application code as `main` at `5fc5e9a`; the only later change is the deploy workflow) |
 | **Gateway** | `http://localhost:8080` |
 | **E2E tool** | Newman, collection `postman/e2e.postman_collection.json` (PR for #13), run twice in a row |
-| **VM** | Deploy run #1 succeeded for `5fc5e9a`. Scenarios on the VM: see section 3 |
+| **VM** | `http://34.87.124.138`, deployed by Deploy run #1 for `5fc5e9a`. Results: section 3 |
 
 **Summary:** every scenario passes locally **except AS-08, AS-09 and part of AS-12**, which are blocked by Payment #9 (`check` and `mock-pay` endpoints not merged yet). One CI failure was found on `main` (frontend test, section 4).
 
@@ -45,7 +45,7 @@ E2E totals (both runs identical): 43 requests, 65 assertions, 6 failed. All fail
 | D3 | Stack starts from a clean checkout | ✅ All containers healthy after `up --build -d` on fresh volumes | [d3-compose-ps.txt](evidence/d3-compose-ps.txt) |
 | D4 | CI runs tests and builds images | ⚠️ All checks green on #42 (16/16). Since #44, `Test (frontend)` fails on `main` (section 4). | [d4-ci-green-pr42.png](evidence/d4-ci-green-pr42.png), [d4-ci-test-run.png](evidence/d4-ci-test-run.png) |
 | D5 | Versioned images in a registry | ✅ 5 images in ghcr.io, tagged with the commit SHA and `latest` | [d5-registry-packages.png](evidence/d5-registry-packages.png), [d5-registry-schedule-tags.png](evidence/d5-registry-schedule-tags.png) |
-| D6 | Deployed to the cloud | ⏳ Deploy run #1 green (health check from outside the VM passed). Public URL and scenarios on the VM: section 3 | — |
+| D6 | Deployed to the cloud | ⚠️ Public URL works, `healthcheck.sh http://34.87.124.138` passes, and the read-only scenarios pass on the VM. The full E2E on the VM is not run yet (section 3). | [d6-deploy-run.png](evidence/d6-deploy-run.png), [d6-vm-frontend.png](evidence/d6-vm-frontend.png), [d6-vm-health.txt](evidence/d6-vm-health.txt) |
 | D7 | Centralized logs | ✅ Loki: one `409` request followed across 4 containers by `requestId` | [d7-loki-request-trace.png](evidence/d7-loki-request-trace.png), [d7-loki-409-detail.png](evidence/d7-loki-409-detail.png) |
 | D8 | Metrics dashboard | ✅ Request rate, p95 latency, status codes with real traffic | [d8-grafana-overview.png](evidence/d8-grafana-overview.png) |
 | D9 | Observability interpreted | ✅ The `409` spike at 00:34 is the AS-07b test; the log line `2a24eec9…` is one of those requests; `5xx` stayed at 0 | [d8-grafana-409-spike.png](evidence/d8-grafana-409-spike.png) |
@@ -54,7 +54,18 @@ E2E totals (both runs identical): 43 requests, 65 assertions, 6 failed. All fail
 
 ## 3. On the VM
 
-⏳ To do once the VM address is shared: `healthcheck.sh http://<vm-ip>`, then the E2E with `postman/e2e.vm.postman_environment.json`.
+**Public URL:** http://34.87.124.138 (frontend loads, see [d6-vm-frontend.png](evidence/d6-vm-frontend.png))
+
+| Check | Result | Evidence |
+|---|---|---|
+| `healthcheck.sh http://34.87.124.138` (gateway, 4 services with their databases, frontend) | ✅ `OK: all health checks pass` | [d6-vm-health.txt](evidence/d6-vm-health.txt) |
+| AS-04 search, and `400` without a date | ✅ Pass | [d6-vm-readonly-checks.txt](evidence/d6-vm-readonly-checks.txt) |
+| AS-05 trip details and availability | ✅ Pass | same |
+| AS-14 no token → `401` | ✅ Pass | same |
+| AS-15 `/internal` and `/metrics` → `404` | ✅ Pass | same |
+| Full E2E (AS-01 to AS-09, AS-11 to AS-13) | ⏳ Not run: it logs in as admin, and the VM admin password is kept by the team lead | — |
+
+These checks only read data, so they change nothing on the VM.
 
 ## 4. Bugs found
 

@@ -24,17 +24,18 @@ const booking = {
   holdExpiresAt,
 };
 
-// Loads the app with PAYMENT_PROVIDER set to mode ('mock' or 'bakong'), backed by an in-memory table.
-let app, config, bookingClient, model, provider, service, table;
-function load(mode) {
-  process.env.PAYMENT_PROVIDER = mode;
+// Loads the app (Bakong, the only provider) backed by an in-memory table. Creating a payment makes a real KHQR
+// locally with the SDK: no network call.
+let app, config, bookingClient, model, provider, clock, table;
+function load(env = {}) {
+  Object.assign(process.env, env);
   jest.resetModules();
   config = require('../src/config');
   app = require('../src/app');
   bookingClient = require('../src/clients/booking.client');
   model = require('../src/models/payment.model');
   provider = require('../src/providers');
-  service = require('../src/services/payment.service');
+  clock = require('../src/utils/clock');
   table = createPaymentsTable(model);
   table.install();
   bookingClient.getBooking.mockResolvedValue(booking);
@@ -49,8 +50,8 @@ const existing = (overrides = {}) => ({
   userId,
   amount: 100_000,
   currency: 'KHR',
-  provider: 'MOCK',
-  qrString: 'MOCK-KHQR|PAY-K7Q2M9XD|100000|KHR',
+  provider: 'BAKONG',
+  qrString: '00020101021229180014test_account@test5303116540610000063040000',
   md5: 'a'.repeat(32),
   expiresAt: new Date(holdExpiresAt),
   createdAt: new Date(),
@@ -70,15 +71,11 @@ const expectNotPayable = (res) => {
   expect(res.body.error).toMatchObject({ code: 'BOOKING_NOT_PAYABLE', requestId: 'create-test-id' });
 };
 
-afterAll(() => {
-  process.env.PAYMENT_PROVIDER = 'mock';
-});
-
-describe.each(['mock', 'bakong'])('%s provider', (mode) => {
+describe('Bakong provider', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
     jest.resetAllMocks();
-    load(mode);
+    load();
   });
 
   describe('success', () => {
@@ -92,15 +89,20 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
         amount: 100_000,
         currency: 'KHR',
         status: 'PENDING',
-        provider: provider.name,
-        expiresAt: holdExpiresAt,
+        provider: 'BAKONG',
+        // PAYMENT_QR_HOLD_BUFFER_SECONDS (default 60) before the hold ends.
+        expiresAt: new Date(new Date(holdExpiresAt).getTime() - 60_000).toISOString(),
         paidAt: null,
       });
       expect(data.paymentReference).toMatch(/^PAY-[2-9A-HJ-NP-Z]{8}$/);
       expect(data.qrImage).toMatch(/^data:image\/png;base64,/);
       expect(bookingClient.getBooking).toHaveBeenCalledWith(bookingId, 'create-test-id');
-      if (mode === 'mock') expect(data.qrString).toBe(`MOCK-KHQR|${data.paymentReference}|100000|KHR`);
-      else expect(BakongKHQR.verify(data.qrString).isValid).toBe(true);
+      expect(BakongKHQR.verify(data.qrString).isValid).toBe(true);
+      expect(BakongKHQR.decode(data.qrString).data).toMatchObject({
+        billNumber: data.paymentReference, // the unique payment reference
+        transactionAmount: '100000',
+        transactionCurrency: '116', // KHR
+      });
     });
 
     it('ignores an amount, currency, user or status sent by the client', async () => {
@@ -122,7 +124,7 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
     let now;
     beforeEach(() => {
       now = new Date(Date.now());
-      jest.spyOn(service.clock, 'now').mockImplementation(() => new Date(now));
+      jest.spyOn(clock, 'now').mockImplementation(() => new Date(now));
     });
     const afterHold = () => {
       now = new Date(new Date(holdExpiresAt).getTime() + 1);
@@ -144,6 +146,23 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
       expectNotPayable(await create());
     });
 
+    // Issue #9 audit, E1: a QR must leave PAYMENT_QR_HOLD_BUFFER_SECONDS (60) between its deadline and the hold.
+    it('409 and no QR when only the buffer (60 s) or less is left on the hold', async () => {
+      now = new Date(new Date(holdExpiresAt).getTime() - 60_000);
+      expectNotPayable(await create());
+      now = new Date(new Date(holdExpiresAt).getTime() - 30_000);
+      expectNotPayable(await create());
+      expect(provider.createQr).not.toHaveBeenCalled();
+      expect(table.rows).toHaveLength(0);
+    });
+
+    it('201 with a short QR when just over the buffer is left: it still ends 60 s before the hold', async () => {
+      now = new Date(new Date(holdExpiresAt).getTime() - 61_000);
+      const res = await create();
+      expect(res.status).toBe(201);
+      expect(res.body.data.expiresAt).toBe(new Date(new Date(holdExpiresAt).getTime() - 60_000).toISOString());
+    });
+
     it('409, no QR and no payment when the hold expires between the Booking check and the QR', async () => {
       table.hooks.onLock = afterHold; // e.g. while waiting for the lock
       expectNotPayable(await create());
@@ -152,7 +171,7 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
     });
 
     it('409, no QR and nothing changed when the hold expires immediately before the QR', async () => {
-      table.add(existing({ provider: 'MOCK', expiresAt: new Date(Date.now() - 1000) }));
+      table.add(existing({ expiresAt: new Date(Date.now() - 1000) }));
       table.hooks.onExpire = afterHold; // the last step before the QR
       expectNotPayable(await create());
       expect(provider.createQr).not.toHaveBeenCalled();
@@ -167,23 +186,22 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
     beforeEach(() => {
       // Starts at the real time: the Bakong SDK refuses an expiry in the past (it reads Date.now() itself).
       now = new Date(Date.now());
-      jest.spyOn(service.clock, 'now').mockImplementation(() => new Date(now));
+      jest.spyOn(clock, 'now').mockImplementation(() => new Date(now));
     });
     const holdFor = (ms) =>
       bookingClient.getBooking.mockResolvedValue({
         ...booking,
         holdExpiresAt: new Date(now.getTime() + ms).toISOString(),
       });
-    const qrExpiry = (qrString) =>
-      mode === 'bakong' ? Number(BakongKHQR.decode(qrString).data.expirationTimestamp) : null;
+    const qrExpiry = (qrString) => Number(BakongKHQR.decode(qrString).data.expirationTimestamp);
 
-    it('a 5-minute hold: the QR expires with the hold', async () => {
+    it('a 5-minute hold: the QR expires 60 seconds before the hold (PAYMENT_QR_HOLD_BUFFER_SECONDS)', async () => {
       holdFor(5 * 60_000);
       const res = await create();
-      const hold = new Date(now.getTime() + 5 * 60_000);
-      expect(res.body.data.expiresAt).toBe(hold.toISOString());
-      expect(table.rows[0].expires_at).toEqual(hold);
-      if (mode === 'bakong') expect(qrExpiry(res.body.data.qrString)).toBe(hold.getTime());
+      const deadline = new Date(now.getTime() + 5 * 60_000 - 60_000);
+      expect(res.body.data.expiresAt).toBe(deadline.toISOString());
+      expect(table.rows[0].expires_at).toEqual(deadline);
+      expect(qrExpiry(res.body.data.qrString)).toBe(deadline.getTime());
     });
 
     it('a 30-minute hold: the QR, the payment and the stored row expire 10 minutes after creation', async () => {
@@ -195,7 +213,7 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
       expect(new Date(res.body.data.expiresAt) - new Date(res.body.data.createdAt)).toBe(TEN_MINUTES);
       expect(table.rows[0].expires_at).toEqual(cap);
       expect(provider.createQr).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: cap }));
-      if (mode === 'bakong') expect(qrExpiry(res.body.data.qrString)).toBe(cap.getTime());
+      expect(qrExpiry(res.body.data.qrString)).toBe(cap.getTime());
     });
 
     it('after 10 minutes, with the hold still running, the expired QR is not reused: a new one is made', async () => {
@@ -333,15 +351,16 @@ describe.each(['mock', 'bakong'])('%s provider', (mode) => {
   });
 });
 
-describe('switching provider', () => {
+// MOCK payments stored before the mock provider was removed: never reused, never touched once settled.
+describe('legacy MOCK payments', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
     jest.resetAllMocks();
+    load();
   });
 
-  it('bakong mode never returns a pending MOCK payment: it is expired, kept, and a BAKONG one is made', async () => {
-    load('bakong');
-    table.add(existing({ provider: 'MOCK' }));
+  it('a pending MOCK payment is never returned: it is expired, kept, and a BAKONG one is made', async () => {
+    table.add(existing({ provider: 'MOCK', qrString: 'MOCK-KHQR|PAY-K7Q2M9XD|100000|KHR' }));
     const res = await create();
     expect(res.status).toBe(201);
     expect(res.body.data.provider).toBe('BAKONG');
@@ -353,35 +372,64 @@ describe('switching provider', () => {
     expect((await create()).status).toBe(200); // the BAKONG one is reused from now on
   });
 
-  it('bakong mode never expires a PAID MOCK payment: 409 and nothing changes', async () => {
-    load('bakong');
+  it('a PAID MOCK payment is never expired: 409 and nothing changes', async () => {
     table.add(existing({ provider: 'MOCK' }), 'PAID');
     expectNotPayable(await create());
     expect(table.rows.map((row) => row.status)).toEqual(['PAID']);
   });
 
-  it('mock mode keeps an unexpired pending BAKONG payment: it is a real QR that may have been paid', async () => {
-    load('mock');
-    table.add(existing({ provider: 'BAKONG', qrString: 'real-khqr' }));
+  it('an unexpired pending BAKONG payment is kept: it is a real QR that may have been paid', async () => {
+    table.add(existing());
     const res = await create();
     expect(res.status).toBe(200);
     expect(res.body.data.provider).toBe('BAKONG');
     expect(table.rows).toHaveLength(1);
   });
+});
 
-  it('a payment made in mock mode, then a restart in bakong mode, gives a BAKONG payment', async () => {
-    load('mock');
-    const mock = await create();
-    expect(mock.body.data.provider).toBe('MOCK');
-    const rows = table.rows.map((row) => ({ ...row }));
+describe('PAYMENT_QR_EXPIRY_MINUTES', () => {
+  afterEach(() => {
+    delete process.env.PAYMENT_QR_EXPIRY_MINUTES;
+  });
 
-    load('bakong');
-    rows.forEach((row) => table.rows.push(row));
-    const bakong = await create();
-    expect(bakong.status).toBe(201);
-    expect(bakong.body.data.provider).toBe('BAKONG');
-    expect(bakong.body.data.paymentId).not.toBe(mock.body.data.paymentId);
-    expect(table.rows.map((row) => row.status)).toEqual(['EXPIRED', 'PENDING']);
+  it('a 5-minute setting caps the QR at 5 minutes even with a longer hold', async () => {
+    jest.restoreAllMocks();
+    jest.resetAllMocks();
+    load({ PAYMENT_QR_EXPIRY_MINUTES: '5' });
+    const now = new Date(Date.now());
+    jest.spyOn(clock, 'now').mockImplementation(() => new Date(now));
+    bookingClient.getBooking.mockResolvedValue({
+      ...booking,
+      holdExpiresAt: new Date(now.getTime() + 30 * 60_000).toISOString(),
+    });
+    const res = await create();
+    const cap = now.getTime() + 5 * 60_000;
+    expect(res.status).toBe(201);
+    expect(new Date(res.body.data.expiresAt).getTime()).toBe(cap);
+    expect(Number(BakongKHQR.decode(res.body.data.qrString).data.expirationTimestamp)).toBe(cap);
+  });
+});
+
+describe('PAYMENT_QR_HOLD_BUFFER_SECONDS', () => {
+  afterEach(() => {
+    delete process.env.PAYMENT_QR_HOLD_BUFFER_SECONDS;
+  });
+
+  it.each([
+    ['0', 0],
+    ['120', 120_000],
+  ])('%s: the QR ends that long before a 5-minute hold', async (value, bufferMs) => {
+    jest.restoreAllMocks();
+    jest.resetAllMocks();
+    load({ PAYMENT_QR_HOLD_BUFFER_SECONDS: value });
+    const now = new Date(Date.now());
+    jest.spyOn(clock, 'now').mockImplementation(() => new Date(now));
+    const hold = now.getTime() + 5 * 60_000;
+    bookingClient.getBooking.mockResolvedValue({ ...booking, holdExpiresAt: new Date(hold).toISOString() });
+    const res = await create();
+    expect(res.status).toBe(201);
+    expect(new Date(res.body.data.expiresAt).getTime()).toBe(hold - bufferMs);
+    expect(Number(BakongKHQR.decode(res.body.data.qrString).data.expirationTimestamp)).toBe(hold - bufferMs);
   });
 });
 
@@ -389,7 +437,7 @@ describe('createPayment', () => {
   it('logs no md5, token or QR', async () => {
     jest.restoreAllMocks();
     jest.resetAllMocks();
-    load('bakong');
+    load();
     const logger = require('../src/utils/logger');
     const info = jest.spyOn(logger, 'info');
     await create();

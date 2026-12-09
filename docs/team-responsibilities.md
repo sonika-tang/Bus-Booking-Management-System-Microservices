@@ -47,10 +47,10 @@ The template already provides the Dockerfile, health check, logging and HTTP met
 
 ## Member 4: Kem Veysean (Payment, Bakong KHQR)
 
-- **Scope:** payment attempts, KHQR generation, verification, mock provider, reconciliation flags.
-- **Day 1:** request Bakong SIT access. **End of Day 2:** decide real or mock (with the PM).
+- **Scope:** payment attempts, KHQR generation, Bakong verification, reconciliation flags.
+- **Day 1:** request Bakong SIT access. Decided: real Bakong only (SIT for development); the mock provider was removed.
 - **Depends on:** Booking's internal endpoints. Until they're ready, use mocks.
-- **Key risk:** honesty and security. Mock payments are always labelled, and payments are marked paid only after verification.
+- **Key risk:** honesty and security. Payments are marked paid only after Bakong verification; there is no mock payment.
 - **Task list:** [services/payment-service/README.md](../services/payment-service/README.md)
 
 ## Member 5: Tang Sonika (DevOps, integration, observability)

@@ -114,6 +114,43 @@ describe('booking ID formats', () => {
   );
 });
 
+describe('expiry sweep grace (EXPIRY_SWEEP_GRACE_SECONDS, issue #9 audit E1)', () => {
+  const { expireUnpaidBookings } = require('../src/services/booking.service');
+
+  it('defaults to 120 seconds', () => {
+    expect(config.expirySweepGraceSeconds).toBe(120);
+  });
+
+  it('lists and expires only bookings whose hold ended more than the grace ago, then releases their seats', async () => {
+    const before = await statusCount('EXPIRED');
+    model.findExpiredHoldIds.mockResolvedValue([bookingId]);
+    model.setExpiredIfDue.mockResolvedValue(true);
+    await expireUnpaidBookings();
+    expect(model.findExpiredHoldIds).toHaveBeenCalledWith(120);
+    expect(model.setExpiredIfDue).toHaveBeenCalledWith(connection, bookingId, 120);
+    expect(model.releaseAllocations).toHaveBeenCalledWith(connection, bookingId);
+    expect(await statusCount('EXPIRED')).toBe(before + 1);
+  });
+
+  it('a booking confirmed during the grace is not expired and keeps its seats', async () => {
+    model.findExpiredHoldIds.mockResolvedValue([bookingId]);
+    model.setExpiredIfDue.mockResolvedValue(false); // no longer PENDING_PAYMENT when locked
+    await expireUnpaidBookings();
+    expect(model.releaseAllocations).not.toHaveBeenCalled();
+  });
+
+  it.each(['-1', '3601', 'soon'])('EXPIRY_SWEEP_GRACE_SECONDS=%s stops the service at startup', (value) => {
+    const original = process.env.EXPIRY_SWEEP_GRACE_SECONDS;
+    process.env.EXPIRY_SWEEP_GRACE_SECONDS = value;
+    try {
+      jest.isolateModules(() => expect(() => require('../src/config')).toThrow('EXPIRY_SWEEP_GRACE_SECONDS'));
+    } finally {
+      if (original === undefined) delete process.env.EXPIRY_SWEEP_GRACE_SECONDS;
+      else process.env.EXPIRY_SWEEP_GRACE_SECONDS = original;
+    }
+  });
+});
+
 it('starts a single sweep every 30 seconds, skips overlaps and stops on shutdown', async () => {
   jest.useFakeTimers();
   let finishSweep;

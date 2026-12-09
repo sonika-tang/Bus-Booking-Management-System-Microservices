@@ -173,7 +173,7 @@ async function setCancelled(connection, bookingId, cancelledAt) {
 
 async function lockBookingForPayment(connection, bookingId) {
   const [[booking]] = await connection.execute(
-    `SELECT status, hold_expires_at, total_amount, currency, payment_id,
+    `SELECT status, hold_expires_at, created_at, total_amount, currency, payment_id,
        (SELECT COUNT(*) FROM booking_seats s WHERE s.booking_id = b.booking_id) AS seat_count
      FROM bookings b WHERE booking_id = ? FOR UPDATE`,
     [bookingId],
@@ -181,11 +181,10 @@ async function lockBookingForPayment(connection, bookingId) {
   return booking;
 }
 
-// Returns how many seats were kept. A hold that expired or was reclaimed by another booking is not counted.
-async function confirmAllocations(connection, bookingId, now) {
+async function confirmAllocations(connection, bookingId, heldAt) {
   const [result] = await connection.execute(
     'UPDATE seat_allocations SET hold_expires_at = NULL WHERE booking_id = ? AND hold_expires_at > ?',
-    [bookingId, now],
+    [bookingId, heldAt],
   );
   return result.affectedRows;
 }
@@ -198,18 +197,20 @@ async function setConfirmed(connection, bookingId, { paymentId, paymentReference
   );
 }
 
-async function findExpiredHoldIds() {
+async function findExpiredHoldIds(graceSeconds) {
   const [rows] = await pool.execute(
-    "SELECT booking_id FROM bookings WHERE status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3)",
+    `SELECT booking_id FROM bookings
+     WHERE status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3) - INTERVAL ? SECOND`,
+    [graceSeconds],
   );
   return rows.map((row) => row.booking_id);
 }
 
-async function setExpiredIfDue(connection, bookingId) {
+async function setExpiredIfDue(connection, bookingId, graceSeconds) {
   const [result] = await connection.execute(
     `UPDATE bookings SET status = 'EXPIRED', expired_at = UTC_TIMESTAMP(3)
-     WHERE booking_id = ? AND status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3)`,
-    [bookingId],
+     WHERE booking_id = ? AND status = 'PENDING_PAYMENT' AND hold_expires_at <= UTC_TIMESTAMP(3) - INTERVAL ? SECOND`,
+    [bookingId, graceSeconds],
   );
   return result.affectedRows === 1;
 }

@@ -1,6 +1,7 @@
 'use strict';
 
 const payments = require('../services/payment.service');
+const verification = require('../services/verification.service');
 const AppError = require('../utils/AppError');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,4 +29,10 @@ async function getPayment(req, res) {
   res.json({ data: await payments.getPayment({ paymentId, user: req.user }) });
 }
 
-module.exports = { createPayment, getPayment };
+// No body is read: the provider's answer and the stored payment decide everything.
+async function checkPayment(req, res) {
+  const paymentId = requireUuid('paymentId', req.params.paymentId);
+  res.json({ data: await verification.checkPayment({ paymentId, user: req.user, requestId: req.id }) });
+}
+
+module.exports = { createPayment, getPayment, checkPayment };

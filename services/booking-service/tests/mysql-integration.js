@@ -27,6 +27,7 @@ async function main() {
     SCHEDULE_SERVICE_URL: dependencies.url,
     LOG_LEVEL: 'silent',
     SEAT_HOLD_MINUTES: '5',
+    EXPIRY_SWEEP_GRACE_SECONDS: '0', // the sweep checks below expect a due booking to expire at once
     MAX_SEATS_PER_BOOKING: '5',
     CANCEL_CUTOFF_HOURS: '2',
     CURRENCY: 'KHR',

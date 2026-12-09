@@ -16,8 +16,8 @@ The scenarios cover the proposal's test list (11.1, the "Prop." column) plus the
 | AS-06 | Passenger A | Book seats `[14, 15]` | `201 PENDING_PAYMENT`, `totalAmount = fare × 2`, `holdExpiresAt` = now + 5 minutes | 5 | Booking |
 | AS-07 | AS-06 done | Passenger B books seat 14 | **`409 SEAT_CONFLICT`** with `details.unavailableSeats: [14]` | 6 | Booking |
 | AS-07b | Two passengers | Book the same free seat **at the same time** | Exactly one `201` and one `409` | 6 | Booking |
-| AS-08 | AS-06 booking | Passenger A creates a payment | `201 PENDING`; amount and currency come from the booking; `provider` is `MOCK` or `BAKONG`; `expiresAt = holdExpiresAt` | 9 | Payment |
-| AS-09 | AS-08 payment | Pay (`mock-pay` or a real KHQR scan), then `check` | `PAID`; `bookingStatus: CONFIRMED`. A second `check` changes nothing (idempotent). | 9 | Payment, Booking |
+| AS-08 | AS-06 booking | Passenger A creates a payment | `201 PENDING`; amount and currency come from the booking; `provider` is `BAKONG`; `expiresAt = holdExpiresAt` | 9 | Payment |
+| AS-09 | AS-08 payment | Pay the KHQR in a Bakong (SIT) banking app, then `check` | `PAID`; `bookingStatus: CONFIRMED`. A second `check` changes nothing (idempotent). | 9 | Payment, Booking |
 | AS-10 | A pending booking | Wait past the 5-minute hold without paying | The booking is `EXPIRED` and its seats are available again | — | Booking |
 | AS-11 | Passenger A | List my bookings; open Passenger B's booking | `200` with own bookings only; `404` for B's booking | 7 | Booking |
 | AS-12 | A confirmed booking more than 2 hours before departure | Cancel it | `200 CANCELLED`; the seat becomes available; no refund is claimed | 8 | Booking |
@@ -42,4 +42,4 @@ Every error uses the contract's error shape.
 | D8 | Metrics dashboard | Grafana: request rate, latency, errors, plus booking and payment panels with real traffic |
 | D9 | Observability interpreted | One prepared explanation: "this 409 spike is AS-07; here is the log line; here is the metric" | 
 | D10 | Every member can explain the whole system | Each member presents their service and answers one question about another service | 
-| D11 | Mock clearly labelled (if Bakong wasn't available) | `provider: MOCK` in the demo; one sentence in the report |
+| D11 | Real Bakong only, no fake payments | `provider: BAKONG` in the demo (SIT); a payment is `PAID` only after Bakong confirms it |

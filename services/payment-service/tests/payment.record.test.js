@@ -9,7 +9,8 @@ jest.mock('../src/config/db', () => ({ ping: jest.fn(), close: jest.fn(), pool: 
 const model = require('../src/models/payment.model');
 const bookingClient = require('../src/clients/booking.client');
 const logger = require('../src/utils/logger');
-const { recordVerifiedPayment, createPayment } = require('../src/services/payment.service');
+const { createPayment } = require('../src/services/payment.service');
+const { recordVerifiedPayment } = require('../src/services/verification.service');
 const { createPaymentsTable } = require('./fixtures/payments');
 
 const userId = '3f6c1a52-8d0e-4b7a-9c41-5e2f7d8a9b10';
@@ -140,8 +141,150 @@ it('NOT_FOUND for an unknown payment, NOT_PAYABLE for a FAILED one', async () =>
   expect(row(first).status).toBe('FAILED');
 });
 
+describe('after Booking answers: markBookingNotified', () => {
+  const notify = (paymentId, needsReconciliation) => model.markBookingNotified({ paymentId, needsReconciliation });
+  const recorded = async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    await record(first, 'tx-1');
+    return { ...row(first) };
+  };
+  const unchangedPaymentData = (before) => ({
+    status: 'PAID',
+    amount: before.amount,
+    transaction_hash: 'tx-1',
+    paid_at: paidAt,
+  });
+
+  it('Booking confirmed: the PAID payment is marked notified, nothing else changes', async () => {
+    const before = await recorded();
+    expect(await notify(first)).toBe(true);
+    expect(row(first)).toMatchObject({ ...unchangedPaymentData(before), booking_notified: 1, needs_reconciliation: 0 });
+  });
+
+  it('Booking conflict: notified and flagged for reconciliation', async () => {
+    const before = await recorded();
+    expect(await notify(first, true)).toBe(true);
+    expect(row(first)).toMatchObject({ ...unchangedPaymentData(before), booking_notified: 1, needs_reconciliation: 1 });
+  });
+
+  it('an existing reconciliation flag is kept when Booking later answers 200', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'), 'PAID', { transaction_hash: 'tx-0', paid_at: paidAt });
+    table.add(payment(second, 'PAY-BBBBBBBB'));
+    await record(second, 'tx-2'); // flagged: the booking already had a PAID payment
+    expect(row(second).needs_reconciliation).toBe(1);
+
+    expect(await notify(second, false)).toBe(true);
+    expect(row(second)).toMatchObject({ booking_notified: 1, needs_reconciliation: 1 });
+  });
+
+  it('repeated and simultaneous notifications are safe: same result, same row', async () => {
+    await recorded();
+    await notify(first, true);
+    const after = { ...row(first) };
+    const results = await Promise.all([notify(first), notify(first, false), notify(first, true)]);
+    expect(results).toEqual([true, true, true]);
+    expect(row(first)).toEqual(after);
+  });
+
+  it('false for an unknown payment, and the table is unchanged', async () => {
+    await recorded();
+    const before = table.rows.map((r) => ({ ...r }));
+    expect(await notify(second, true)).toBe(false);
+    expect(table.rows).toEqual(before);
+  });
+
+  it.each(['PENDING', 'EXPIRED', 'FAILED'])('false for a %s payment: only a PAID one is notified', async (status) => {
+    table.add(payment(first, 'PAY-AAAAAAAA'), status);
+    expect(await notify(first, true)).toBe(false);
+    expect(row(first)).toMatchObject({ status, booking_notified: 0, needs_reconciliation: 0 });
+  });
+});
+
+describe('status changes under the booking lock: markFailed and expire', () => {
+  const inLock = (work) => model.withBookingLock(bookingId, work);
+  const fail = (paymentId) => inLock((tx) => tx.markFailed(paymentId));
+  const expire = (paymentId) => inLock((tx) => tx.expire(paymentId));
+
+  it('a PENDING payment becomes FAILED', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    expect(await fail(first)).toBe(true);
+    expect(row(first).status).toBe('FAILED');
+  });
+
+  it('a PAID payment never becomes FAILED', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    await record(first, 'tx-1');
+    expect(await fail(first)).toBe(false);
+    expect(row(first)).toMatchObject({ status: 'PAID', transaction_hash: 'tx-1' });
+  });
+
+  it('an EXPIRED payment never becomes FAILED: it can still be paid late', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'), 'EXPIRED');
+    expect(await fail(first)).toBe(false);
+    expect(row(first).status).toBe('EXPIRED');
+    expect((await record(first, 'tx-1')).outcome).toBe('RECORDED');
+  });
+
+  it('FAILED is final: failing again is false, and it is never recorded as PAID', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    await fail(first);
+    expect(await fail(first)).toBe(false);
+    expect(await expire(first)).toBe(false);
+    expect((await record(first, 'tx-1')).outcome).toBe('NOT_PAYABLE');
+    expect(row(first).status).toBe('FAILED');
+  });
+
+  it('a PAID payment never becomes EXPIRED', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    await record(first, 'tx-1');
+    expect(await expire(first)).toBe(false);
+    expect(row(first).status).toBe('PAID');
+  });
+
+  it('a PENDING payment expires once: the second time is false', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    expect(await expire(first)).toBe(true);
+    expect(await expire(first)).toBe(false);
+    expect(row(first).status).toBe('EXPIRED');
+  });
+
+  it('false for an unknown payment', async () => {
+    expect(await fail(first)).toBe(false);
+    expect(await expire(first)).toBe(false);
+    expect(table.rows).toHaveLength(0);
+  });
+
+  // Whichever takes the lock first wins; the other sees the result and changes nothing.
+  it.each([
+    ['confirmation started first', (a, b) => [a(), b()]],
+    ['failure started first', (a, b) => [b(), a()].reverse()],
+  ])('recorded and failed at the same time (%s): exactly one wins, consistently', async (_name, start) => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    const [recordedResult, failed] = await Promise.all(
+      start(
+        () => record(first, 'tx-1'),
+        () => fail(first),
+      ),
+    );
+    if (failed) {
+      expect(recordedResult.outcome).toBe('NOT_PAYABLE');
+      expect(row(first)).toMatchObject({ status: 'FAILED', transaction_hash: null });
+    } else {
+      expect(recordedResult.outcome).toBe('RECORDED');
+      expect(row(first)).toMatchObject({ status: 'PAID', transaction_hash: 'tx-1' });
+    }
+  });
+
+  it('failed first, then a confirmation: the confirmation is refused, nothing is recorded', async () => {
+    table.add(payment(first, 'PAY-AAAAAAAA'));
+    expect(await fail(first)).toBe(true);
+    expect((await record(first, 'tx-1')).outcome).toBe('NOT_PAYABLE');
+    expect(row(first)).toMatchObject({ status: 'FAILED', transaction_hash: null });
+  });
+});
+
 it('a payment confirmed while a new one is being created: the new one is refused (409)', async () => {
-  table.add(payment(first, 'PAY-AAAAAAAA', { provider: 'MOCK', expiresAt: new Date(Date.now() - 1000) }));
+  table.add(payment(first, 'PAY-AAAAAAAA', { provider: 'BAKONG', expiresAt: new Date(Date.now() - 1000) }));
   bookingClient.getBooking.mockResolvedValue({
     bookingId,
     bookingReference: 'BK-7F3K9Q',

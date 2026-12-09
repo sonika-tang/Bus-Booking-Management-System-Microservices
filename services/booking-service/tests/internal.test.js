@@ -33,6 +33,7 @@ const payment = {
 const pending = {
   status: 'PENDING_PAYMENT',
   hold_expires_at: holdExpiresAt,
+  created_at: new Date('2026-12-01T02:10:00.123Z'),
   total_amount: 100_000,
   currency: 'KHR',
   payment_id: null,
@@ -119,7 +120,8 @@ describe('POST /internal/bookings/:bookingId/payment-result', () => {
     const first = await sendResult();
     expect(first.status).toBe(200);
     expect(first.body).toStrictEqual(success);
-    expect(model.confirmAllocations).toHaveBeenCalledWith(connection, bookingId, now);
+    // Seat holds are checked at the payment time (earlier than now here): still running then.
+    expect(model.confirmAllocations).toHaveBeenCalledWith(connection, bookingId, new Date(payment.paidAt));
     expect(model.setConfirmed).toHaveBeenCalledWith(
       connection,
       bookingId,
@@ -144,7 +146,7 @@ describe('POST /internal/bookings/:bookingId/payment-result', () => {
     ['an expired booking', { status: 'EXPIRED' }],
     ['a cancelled booking', { status: 'CANCELLED' }],
     ['a cancelled booking that this payment had confirmed', { status: 'CANCELLED', payment_id: payment.paymentId }],
-    ['a hold that ends now', { hold_expires_at: now }],
+    ['a hold that ended exactly when the payment was made', { hold_expires_at: new Date(payment.paidAt) }],
     ['a different amount', { total_amount: 100_001 }],
     ['a different currency', { currency: 'USD' }],
     ['a different payment ID on a confirmed booking', { ...confirmed, payment_id: IDS.tripId }],
@@ -218,6 +220,129 @@ describe('POST /internal/bookings/:bookingId/payment-result', () => {
     const missing = await sendResult();
     expect(missing.status).toBe(404);
     expect(missing.body.error.code).toBe('NOT_FOUND');
+  });
+});
+
+// Issue #9 audit, E1: the hold is judged at the payment time (paidAt), not when Payment's result arrives, but only
+// while every seat is still held by this booking.
+describe('payment-result: paid before the hold ended, result received after it (E1)', () => {
+  const at = (ms) => new Date(holdExpiresAt.getTime() + ms);
+  const paidAt = (ms) => ({ ...payment, paidAt: at(ms).toISOString() });
+  const deadlock = () => Object.assign(new Error('ER_LOCK_WAIT_TIMEOUT'), { code: 'ER_LOCK_WAIT_TIMEOUT' });
+  const expectRefused = (response) => {
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('BOOKING_NOT_PAYABLE');
+    expect(model.setConfirmed).not.toHaveBeenCalled();
+  };
+
+  it('paid 1 s before the hold ended, verified 30 s after: CONFIRMED, seats checked at the payment time', async () => {
+    const before = await confirmedCount();
+    model.currentTime.mockResolvedValue(at(30_000));
+    const response = await sendResult(paidAt(-1_000));
+    expect(response.status).toBe(200);
+    expect(response.body).toStrictEqual({ data: { bookingId, status: 'CONFIRMED' } });
+    expect(model.confirmAllocations).toHaveBeenCalledWith(connection, bookingId, at(-1_000));
+    expect(model.setConfirmed).toHaveBeenCalledWith(
+      connection,
+      bookingId,
+      expect.objectContaining({ paymentId: payment.paymentId, paidAt: at(-1_000) }),
+      at(30_000),
+    );
+    expect(await confirmedCount()).toBe(before + 1);
+  });
+
+  it.each([
+    ['exactly when the hold ended', 0],
+    ['1 ms after the hold ended', 1],
+    ['10 s after the hold ended', 10_000],
+  ])('paid %s: 409, nothing confirmed and no seat touched', async (_name, ms) => {
+    model.currentTime.mockResolvedValue(at(30_000));
+    expectRefused(await sendResult(paidAt(ms)));
+    expect(model.confirmAllocations).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['released by the expiry sweep or taken by another booking (no seat left)', 0],
+    ['one of two seats taken by another passenger', 1],
+  ])('paid in time but the seats were %s: 409, nothing confirmed', async (_name, kept) => {
+    model.currentTime.mockResolvedValue(at(30_000));
+    model.confirmAllocations.mockResolvedValue(kept);
+    expectRefused(await sendResult(paidAt(-1_000)));
+    // The seat check asks for rows still carrying this booking ID with a hold running at the payment time.
+    expect(model.confirmAllocations).toHaveBeenCalledWith(connection, bookingId, at(-1_000));
+  });
+
+  it.each(['EXPIRED', 'CANCELLED'])('paid in time but the booking is already %s: 409', async (status) => {
+    model.currentTime.mockResolvedValue(at(30_000));
+    model.lockBookingForPayment.mockResolvedValue({ ...pending, status });
+    expectRefused(await sendResult(paidAt(-1_000)));
+    expect(model.confirmAllocations).not.toHaveBeenCalled();
+  });
+
+  it('Booking busy near the deadline (503), then the retry after the hold ended confirms with the same paidAt', async () => {
+    model.currentTime.mockResolvedValue(at(-5_000));
+    model.lockBookingForPayment.mockRejectedValueOnce(deadlock());
+    const busy = await sendResult(paidAt(-10_000));
+    expect(busy.status).toBe(503);
+    expect(busy.body.error.code).toBe('DEPENDENCY_UNAVAILABLE');
+    expect(model.setConfirmed).not.toHaveBeenCalled();
+
+    model.currentTime.mockResolvedValue(at(45_000)); // Payment's retry, 45 s after the hold ended
+    const retry = await sendResult(paidAt(-10_000));
+    expect(retry.status).toBe(200);
+    expect(retry.body.data.status).toBe('CONFIRMED');
+    expect(model.setConfirmed).toHaveBeenCalledTimes(1);
+  });
+
+  it('duplicate notifications after the hold ended: 200 each time, confirmed and counted once', async () => {
+    const before = await confirmedCount();
+    model.currentTime.mockResolvedValue(at(30_000));
+    expect((await sendResult(paidAt(-1_000))).status).toBe(200);
+
+    model.lockBookingForPayment.mockResolvedValue(confirmed);
+    for (let i = 0; i < 3; i += 1) {
+      model.currentTime.mockResolvedValue(at(60_000 + i * 60_000)); // even long after the hold
+      const repeat = await sendResult(paidAt(-1_000));
+      expect(repeat.status).toBe(200);
+      expect(repeat.body).toStrictEqual({ data: { bookingId, status: 'CONFIRMED' } });
+    }
+    expect(model.confirmAllocations).toHaveBeenCalledTimes(1);
+    expect(model.setConfirmed).toHaveBeenCalledTimes(1);
+    expect(await confirmedCount()).toBe(before + 1);
+  });
+
+  it('a different payment for a booking confirmed late is still refused', async () => {
+    model.currentTime.mockResolvedValue(at(30_000));
+    model.lockBookingForPayment.mockResolvedValue(confirmed);
+    expectRefused(await sendResult({ ...paidAt(-1_000), paymentId: IDS.tripId }));
+  });
+
+  it('a paidAt in the future never extends the hold: judged at now', async () => {
+    model.currentTime.mockResolvedValue(at(30_000));
+    expectRefused(await sendResult(paidAt(60_000)));
+    model.currentTime.mockResolvedValue(at(-30_000)); // hold still running: future paidAt treated as now
+    model.confirmAllocations.mockResolvedValue(2);
+    expect((await sendResult(paidAt(60_000))).status).toBe(200);
+    expect(model.confirmAllocations).toHaveBeenLastCalledWith(connection, bookingId, at(-30_000));
+  });
+
+  it('a paidAt before the booking was created is refused', async () => {
+    expectRefused(await sendResult({ ...payment, paidAt: '2026-12-01T02:10:00.000Z' }));
+    expect(model.confirmAllocations).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['amount', { amount: 99_999 }],
+    ['currency', { currency: 'USD' }],
+  ])('paid in time, after the hold, with the wrong %s: still 409', async (_name, wrong) => {
+    model.currentTime.mockResolvedValue(at(30_000));
+    expectRefused(await sendResult({ ...paidAt(-1_000), ...wrong }));
+  });
+
+  it('the internal key is still required', async () => {
+    const response = await request(app).post(resultUrl).send(paidAt(-1_000));
+    expect(response.status).toBe(403);
+    expect(model.transaction).not.toHaveBeenCalled();
   });
 });
 

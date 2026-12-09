@@ -1,0 +1,112 @@
+# Deploy: puts a published version on the cloud VM.
+#
+#   - Automatic: runs after "Publish images" succeeds on main, and deploys that commit.
+#   - Manual (rollback): Actions -> Deploy -> Run workflow, and enter the commit SHA to deploy.
+#     The images for that SHA must already be in the registry.
+#
+# On the VM it checks out the same commit (so the Compose files, the gateway config and the scripts
+# match the images), runs infrastructure/scripts/deploy.sh, and recreates the gateway if its config
+# changed. A failed health check turns the workflow red.
+#
+# Needs the secrets VM_HOST, VM_USER, VM_SSH_KEY and VM_SSH_KNOWN_HOSTS (see infrastructure/README.md).
+
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["Publish images"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Commit SHA to deploy (use the previous SHA to roll back)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One deployment at a time, and never cancel one halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to VM
+    # Skip when "Publish images" failed: there is nothing new to deploy.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DEPLOY_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || github.event.workflow_run.head_sha }}
+      APP_DIR: ${{ vars.VM_APP_DIR || 'bus-booking-management' }}
+    steps:
+      - name: Check the commit SHA
+        run: |
+          if ! [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::'$DEPLOY_SHA' is not a commit SHA (7 to 40 lowercase hex characters)."
+            exit 1
+          fi
+          echo "Deploying $DEPLOY_SHA"
+
+      # Only for healthcheck.sh in the last step; the VM checks out its own copy.
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_SSH_KNOWN_HOSTS: ${{ secrets.VM_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VM_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy on the VM
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$VM_USER@$VM_HOST" \
+            bash -s -- "$DEPLOY_SHA" "$APP_DIR" <<'REMOTE'
+          set -euo pipefail
+          SHA="$1"
+          cd "$2"
+
+          PREVIOUS="$(git rev-parse HEAD)"
+          git fetch --quiet origin
+          TARGET="$(git rev-parse --verify "${SHA}^{commit}")"
+          echo "==> VM repo: $PREVIOUS -> $TARGET"
+          git checkout --quiet --detach "$TARGET"
+
+          # Keep .env in step, so a later manual deploy.sh uses the same version.
+          sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TARGET/" .env
+
+          COMPOSE=(docker compose -f docker-compose.yml -f infrastructure/docker-compose.prod.yml --profile monitoring)
+
+          # The gateway config is a mounted file, not part of an image: "up -d" does not notice
+          # when it changes, so recreate the gateway before the health check runs.
+          if ! git diff --quiet "$PREVIOUS" "$TARGET" -- gateway/; then
+            echo "==> Gateway config changed: recreating the gateway"
+            "${COMPOSE[@]}" up -d --no-deps --force-recreate gateway
+          fi
+
+          IMAGE_TAG="$TARGET" bash infrastructure/scripts/deploy.sh
+          REMOTE
+
+      - name: Check from outside the VM
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: bash infrastructure/scripts/healthcheck.sh "http://$VM_HOST"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deployment ${{ job.status }}"
+            echo ""
+            echo "- Commit: \`$DEPLOY_SHA\`"
+            echo "- Trigger: ${{ github.event_name }}"
+          } >> "$GITHUB_STEP_SUMMARY"

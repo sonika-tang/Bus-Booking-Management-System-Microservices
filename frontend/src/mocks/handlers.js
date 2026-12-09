@@ -86,6 +86,45 @@ function unavailableSeats(tripId, now = Date.now()) {
   return taken;
 }
 
+// ---------- schedule (admin) rules: same checks as schedule-service ----------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATETIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+const MAX_FARE = 4294967295; // INT UNSIGNED
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+
+// MySQL's utf8mb4_0900_ai_ci: case and accents are ignored ('Kampot' = 'kampöt').
+const DIACRITICS = /\p{Diacritic}/gu;
+const fold = (value) => value.normalize('NFD').replace(DIACRITICS, '').toLowerCase();
+const sameText = (a, b) => fold(a) === fold(b);
+
+function isValidDay(value) {
+  const match = ISO_DAY.exec(value ?? '');
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// Strict ISO 8601 with a timezone, cut to whole seconds; null otherwise (like schedule-service's parseIsoDateTime).
+function parseIsoDateTime(value) {
+  if (typeof value !== 'string') return null;
+  const match = ISO_DATETIME.exec(value);
+  if (!match) return null;
+  const [, day, hour, minute, second = '00', offsetHour = '00', offsetMinute = '00'] = match;
+  if (!isValidDay(day) || Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59) return null;
+  if (Number(offsetHour) > 14 || Number(offsetMinute) > 59) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : Math.floor(ms / 1000) * 1000;
+}
+
+// Contract format: 2026-12-05T01:00:00Z (no milliseconds).
+const isoUtc = (ms) => iso(ms).replace(/\.\d{3}Z$/, 'Z');
+
+const byDeparture = (a, b) => Date.parse(a.departureTime) - Date.parse(b.departureTime);
+
 // ---------- payment rules ----------
 
 const publicPayment = ({ _userId, _mockPaid, ...payment }) => payment;
@@ -168,7 +207,8 @@ export const handlers = [
   http.get(
     '*/api/schedule/locations',
     publicRoute(() => {
-      const cities = new Set(mockDb().trips.flatMap((trip) => [trip.route.origin, trip.route.destination]));
+      // Like schedule-service: every city on a route (a new route's cities appear at once).
+      const cities = new Set(mockDb().routes.flatMap((route) => [route.origin, route.destination]));
       return ok([...cities].sort());
     }),
   ),
@@ -210,6 +250,151 @@ export const handlers = [
     }),
   ),
 
+  // Schedule: admin
+  http.get(
+    '*/api/schedule/buses',
+    withAuth(['ADMIN'], () => ok([...mockDb().buses].sort((a, b) => a.name.localeCompare(b.name)))),
+  ),
+
+  http.post(
+    '*/api/schedule/buses',
+    withAuth(['ADMIN'], async ({ request }) => {
+      const body = (await readBody(request)) ?? {};
+      const name = text(body.name);
+      const plateNumber = text(body.plateNumber);
+      const { seatCapacity } = body;
+      const errors = {};
+      if (!name || name.length > 100) errors.name = 'Required, up to 100 characters.';
+      if (!plateNumber || plateNumber.length > 20) errors.plateNumber = 'Required, up to 20 characters.';
+      if (!Number.isInteger(seatCapacity) || seatCapacity < 10 || seatCapacity > 60) {
+        errors.seatCapacity = 'Must be a whole number from 10 to 60.';
+      }
+      if (Object.keys(errors).length) return invalid(errors);
+
+      const { buses } = mockDb();
+      if (buses.some((bus) => sameText(bus.plateNumber, plateNumber))) {
+        return invalid({ plateNumber: 'Already in use.' });
+      }
+      const bus = { busId: crypto.randomUUID(), name, plateNumber, seatCapacity };
+      buses.push(bus);
+      return ok(bus, 201);
+    }),
+  ),
+
+  http.get(
+    '*/api/schedule/routes',
+    withAuth(['ADMIN'], () =>
+      ok(
+        [...mockDb().routes].sort(
+          (a, b) => a.origin.localeCompare(b.origin) || a.destination.localeCompare(b.destination),
+        ),
+      ),
+    ),
+  ),
+
+  http.post(
+    '*/api/schedule/routes',
+    withAuth(['ADMIN'], async ({ request }) => {
+      const body = (await readBody(request)) ?? {};
+      const origin = text(body.origin);
+      const destination = text(body.destination);
+      const errors = {};
+      if (!origin || origin.length > 100) errors.origin = 'Required, up to 100 characters.';
+      if (!destination || destination.length > 100) errors.destination = 'Required, up to 100 characters.';
+      if (origin && destination && origin.toLowerCase() === destination.toLowerCase()) {
+        errors.destination = 'Must be different from origin.';
+      }
+      if (Object.keys(errors).length) return invalid(errors);
+      // The database's CHECK (origin <> destination) also treats accents as equal.
+      if (sameText(origin, destination)) return invalid({ destination: 'Origin and destination must be different.' });
+
+      const { routes } = mockDb();
+      if (routes.some((route) => sameText(route.origin, origin) && sameText(route.destination, destination))) {
+        return invalid({ route: 'This route already exists.' });
+      }
+      const route = { routeId: crypto.randomUUID(), origin, destination };
+      routes.push(route);
+      return ok(route, 201);
+    }),
+  ),
+
+  http.get(
+    '*/api/schedule/trips',
+    withAuth(['ADMIN'], ({ request }) => {
+      const date = new URL(request.url).searchParams.get('date');
+      if (!isValidDay(date)) return invalid({ date: 'Required, YYYY-MM-DD.' });
+      const dayStart = Date.parse(`${date}T00:00:00+07:00`);
+      const trips = mockDb().trips.filter((trip) => {
+        const departure = Date.parse(trip.departureTime);
+        return departure >= dayStart && departure < dayStart + DAY_MS;
+      });
+      return ok(trips.sort(byDeparture));
+    }),
+  ),
+
+  http.post(
+    '*/api/schedule/trips',
+    withAuth(['ADMIN'], async ({ request }) => {
+      const body = (await readBody(request)) ?? {};
+      const errors = {};
+      if (typeof body.busId !== 'string' || !UUID.test(body.busId)) errors.busId = 'Must be a valid ID.';
+      if (typeof body.routeId !== 'string' || !UUID.test(body.routeId)) errors.routeId = 'Must be a valid ID.';
+
+      const departure = parseIsoDateTime(body.departureTime);
+      if (departure === null) {
+        errors.departureTime = 'Required, ISO 8601 with a timezone, e.g. 2026-12-05T01:00:00Z.';
+      } else if (departure <= Date.now()) errors.departureTime = 'Must be in the future.';
+
+      let arrival = null;
+      if (body.arrivalTime !== undefined && body.arrivalTime !== null) {
+        arrival = parseIsoDateTime(body.arrivalTime);
+        if (arrival === null) errors.arrivalTime = 'Must be ISO 8601 with a timezone.';
+        else if (departure !== null && arrival <= departure) errors.arrivalTime = 'Must be after departureTime.';
+      }
+      if (!Number.isInteger(body.fare) || body.fare <= 0 || body.fare > MAX_FARE) {
+        errors.fare = 'Must be a whole number of riel greater than 0.';
+      }
+      if (Object.keys(errors).length) return invalid(errors);
+
+      const db = mockDb();
+      const bus = db.buses.find((item) => item.busId === body.busId);
+      const route = db.routes.find((item) => item.routeId === body.routeId);
+      if (!bus) errors.busId = 'Bus not found.';
+      if (!route) errors.routeId = 'Route not found.';
+      if (Object.keys(errors).length) return invalid(errors);
+
+      const trip = {
+        tripId: crypto.randomUUID(),
+        status: 'SCHEDULED',
+        route: { ...route },
+        bus: { ...bus },
+        departureTime: isoUtc(departure),
+        arrivalTime: arrival === null ? null : isoUtc(arrival),
+        fare: body.fare,
+        currency: 'KHR',
+      };
+      db.trips.push(trip);
+      return ok(trip, 201);
+    }),
+  ),
+
+  http.patch(
+    '*/api/schedule/trips/:tripId/status',
+    withAuth(['ADMIN'], async ({ params, request }) => {
+      if (!UUID.test(params.tripId)) return notFound('Trip');
+      const status = text(((await readBody(request)) ?? {}).status);
+      if (!status) return invalid({ status: 'Required.' });
+      const trip = mockDb().trips.find((item) => item.tripId === params.tripId);
+      if (!trip) return notFound('Trip');
+      // Contract: the only allowed change is SCHEDULED -> CANCELLED. Bookings on it stay as they are.
+      if (status !== 'CANCELLED' || trip.status !== 'SCHEDULED') {
+        return fail(409, 'INVALID_STATUS_CHANGE', `A ${trip.status} trip cannot be changed to ${status}.`);
+      }
+      trip.status = 'CANCELLED';
+      return ok(trip);
+    }),
+  ),
+
   // Booking
   http.get(
     '*/api/bookings/trips/:tripId/availability',
@@ -225,6 +410,19 @@ export const handlers = [
         availableSeats: seats.filter((seat) => !taken.has(seat)),
         unavailableSeats: seats.filter((seat) => taken.has(seat)),
       });
+    }),
+  ),
+
+  // Admin: every booking on a trip, any status. An unknown trip gives [] (like booking-service).
+  http.get(
+    '*/api/bookings/trips/:tripId',
+    withAuth(['ADMIN'], ({ params }) => {
+      if (!UUID.test(params.tripId)) return invalid({ tripId: 'Must be a UUID.' });
+      const tripId = params.tripId.toLowerCase();
+      const bookings = mockDb()
+        .bookings.filter((booking) => booking.tripId === tripId)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      return ok(bookings);
     }),
   ),
 

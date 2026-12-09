@@ -58,12 +58,24 @@ function phnomPenhTime(now, days, hour, minute = 0) {
 
 const iso = (ms) => new Date(ms).toISOString();
 
-function trip(tripId, { origin, destination, departureTime, hours, fare, bus, status = 'SCHEDULED' }) {
+// Routes (admin: GET /api/schedule/routes). Every seeded trip uses one of these.
+const ROUTES = {
+  siemReap: { routeId: '1a9b3c40-5d6e-4f70-8a91-b2c3d4e5f601', origin: 'Phnom Penh', destination: 'Siem Reap' },
+  coast: { routeId: '1a9b3c40-5d6e-4f70-8a91-b2c3d4e5f603', origin: 'Phnom Penh', destination: 'Sihanoukville' },
+  returnFromSiemReap: {
+    routeId: '1a9b3c40-5d6e-4f70-8a91-b2c3d4e5f605',
+    origin: 'Siem Reap',
+    destination: 'Phnom Penh',
+  },
+  battambang: { routeId: '1a9b3c40-5d6e-4f70-8a91-b2c3d4e5f602', origin: 'Phnom Penh', destination: 'Battambang' },
+};
+
+function trip(tripId, { route, departureTime, hours, fare, bus, status = 'SCHEDULED' }) {
   return {
     tripId,
     status,
-    route: { routeId: `route-${origin}-${destination}`.toLowerCase().replace(/\s+/g, '-'), origin, destination },
-    bus,
+    route: { ...route },
+    bus: { ...bus },
     departureTime,
     arrivalTime: iso(Date.parse(departureTime) + hours * HOUR),
     fare,
@@ -128,16 +140,14 @@ function booking(
 export function seedMockData(now = Date.now()) {
   const trips = [
     trip(MOCK_TRIP_IDS.siemReap, {
-      origin: 'Phnom Penh',
-      destination: 'Siem Reap',
+      route: ROUTES.siemReap,
       departureTime: phnomPenhTime(now, 1, 8),
       hours: 6,
       fare: 50000,
       bus: BUSES.express,
     }),
     trip(MOCK_TRIP_IDS.coast, {
-      origin: 'Phnom Penh',
-      destination: 'Sihanoukville',
+      route: ROUTES.coast,
       departureTime: phnomPenhTime(now, 2, 7, 30),
       hours: 4,
       fare: 45000,
@@ -145,16 +155,14 @@ export function seedMockData(now = Date.now()) {
     }),
     // Leaves in 90 minutes: a confirmed booking on it is past the 2-hour cancellation cutoff.
     trip(MOCK_TRIP_IDS.departingSoon, {
-      origin: 'Siem Reap',
-      destination: 'Phnom Penh',
+      route: ROUTES.returnFromSiemReap,
       departureTime: iso(now + 1.5 * HOUR),
       hours: 6,
       fare: 50000,
       bus: BUSES.night,
     }),
     trip(MOCK_TRIP_IDS.cancelled, {
-      origin: 'Phnom Penh',
-      destination: 'Battambang',
+      route: ROUTES.battambang,
       departureTime: phnomPenhTime(now, 1, 9),
       hours: 5,
       fare: 40000,
@@ -196,8 +204,14 @@ export function seedMockData(now = Date.now()) {
   return {
     seededAt: now,
     users: Object.values(MOCK_USERS).map((user) => ({ ...user, createdAt: iso(now - 30 * DAY) })),
+    buses: Object.values(BUSES).map((bus) => ({ ...bus })),
+    routes: Object.values(ROUTES).map((route) => ({ ...route })),
     trips,
     bookings,
     payments: [],
   };
 }
+
+/** IDs of the seeded buses and routes (admin tests). */
+export const MOCK_BUS_IDS = Object.fromEntries(Object.entries(BUSES).map(([key, bus]) => [key, bus.busId]));
+export const MOCK_ROUTE_IDS = Object.fromEntries(Object.entries(ROUTES).map(([key, route]) => [key, route.routeId]));

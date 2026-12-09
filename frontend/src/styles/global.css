@@ -38,7 +38,6 @@
   --color-demo: #9a3412;
   --color-demo-soft: #fff7ed;
   --color-demo-border: #fed7aa;
-  --color-admin: #1f2633;
 
   --focus-ring: 0 0 0 3px rgb(33 52 163 / 0.25);
   --radius: 10px; /* cards, dialogs */
@@ -380,35 +379,27 @@ img {
   font-weight: 700;
 }
 
-/* Admin keeps its dark header until the admin pages get their own design (#21). */
-.app-header--admin {
-  background: var(--color-admin);
-  border-bottom-color: var(--color-admin);
+/* Admin header (#21): the same sticky white header, with the account always visible (the admin's
+   navigation is its sidebar, not a menu). Narrow phones drop the "Administration" tag and show the
+   name to screen readers only, so the header stays one row at 320 px. */
+.app-header__account {
+  display: flex;
+  align-items: center;
 }
 
-.app-header--admin .brand,
-.app-header--admin .account__user,
-.app-header--admin .app-nav__link,
-.app-header--admin .button--ghost {
-  color: #fff;
-}
+@media (max-width: 479px) {
+  .app-header--admin .brand__tag {
+    display: none;
+  }
 
-.app-header--admin .brand__logo {
-  background: #fff;
-  color: var(--color-admin);
-}
-
-.app-header--admin .menu-toggle__bar,
-.app-header--admin .menu-toggle__bar::before,
-.app-header--admin .menu-toggle__bar::after {
-  background: #fff;
-}
-
-.app-header--admin .app-nav__link:hover,
-.app-header--admin .app-nav__link.active,
-.app-header--admin .button--ghost:hover {
-  background: rgb(255 255 255 / 0.15);
-  color: #fff;
+  .app-header--admin .account__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 
 @media (min-width: 1024px) {
@@ -716,7 +707,7 @@ img {
 
 .badge--success {
   background: var(--color-success-soft);
-  color: var(--color-success);
+  color: var(--color-success-text); /* 6.6:1 on the tint (--color-success was 4.49:1) */
 }
 
 .badge--warning {
@@ -726,7 +717,7 @@ img {
 
 .badge--danger {
   background: var(--color-danger-soft);
-  color: var(--color-danger);
+  color: var(--color-danger-text); /* 5.8:1 on the tint (--color-danger was 4.27:1) */
 }
 
 .badge--info {
@@ -858,14 +849,6 @@ img {
 
 .empty-state__action {
   margin-top: 1rem;
-}
-
-.placeholder {
-  padding: 1rem;
-  border: 2px dashed var(--color-border);
-  border-radius: var(--radius);
-  color: var(--color-muted);
-  background: var(--color-surface);
 }
 
 /* ---------- forms ---------- */
@@ -1020,6 +1003,11 @@ img {
   border-radius: var(--radius);
   box-shadow: var(--shadow-dialog);
   padding: 1.5rem;
+}
+
+/* The box itself only takes focus while its buttons are disabled (busy); it is not a control. */
+.dialog:focus {
+  outline: none;
 }
 
 .dialog__actions {
@@ -2573,4 +2561,359 @@ img {
   .seat-summary {
     top: calc(var(--header-height) + 1px + 20px);
   }
+}
+
+/* ---------- admin shell (#21) ----------
+   Domnaer design: a solid blue (Blue 600) sidebar with a white active pill on desktop (>= 1024 px);
+   below that, the same links as a scrollable tab row under the header. Touch targets stay 44 px. */
+
+.admin-nav {
+  background: var(--color-primary);
+}
+
+.admin-nav__list {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.admin-nav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.admin-nav__link:hover {
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+}
+
+.admin-nav__link:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.admin-nav__link.active {
+  background: #fff;
+  color: var(--color-primary);
+}
+
+.admin-nav__link--quiet {
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.admin-content {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+@media (min-width: 1024px) {
+  .admin-shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    flex: 1;
+  }
+
+  .admin-nav {
+    position: sticky;
+    top: var(--header-height);
+    align-self: start;
+    height: calc(100vh - var(--header-height));
+    overflow-y: auto;
+  }
+
+  .admin-nav__list {
+    flex-direction: column;
+    height: 100%;
+    padding: 20px 14px;
+    overflow: visible;
+  }
+
+  .admin-nav__link {
+    display: flex;
+  }
+
+  /* "Passenger site" sits apart at the bottom of the sidebar. */
+  .admin-nav__aside {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid rgb(255 255 255 / 0.2);
+  }
+
+  .admin-content {
+    padding: 0 1.75rem;
+  }
+
+  .app-header--admin .app-header__inner {
+    max-width: none;
+  }
+}
+
+/* ---------- admin pages (#21) ----------
+   Mobile first like the rest: one column on phones, list and form side by side from 1024 px.
+   Tables scroll sideways inside their card on narrow screens instead of squeezing the columns. */
+
+.admin-columns {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.admin-columns > .card + .card {
+  margin-top: 0;
+}
+
+@media (min-width: 1024px) {
+  .admin-columns {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 1.5rem;
+  }
+}
+
+.admin-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-form .card__title {
+  margin-bottom: 0;
+}
+
+.admin-form .button[type='submit'] {
+  justify-self: start;
+}
+
+.admin-form--wide {
+  max-width: 760px;
+}
+
+.admin-form__grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 600px) {
+  .admin-form__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.admin-toolbar .field {
+  flex: 1 1 200px;
+  max-width: 260px;
+}
+
+.admin-toolbar__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.admin-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.admin-card-header .card__title {
+  margin-bottom: 0;
+}
+
+/* Dashboard section links: a 2 x 2 grid from tablets up. */
+.admin-sections {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+@media (min-width: 600px) {
+  .admin-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .admin-sections {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.admin-sections__item {
+  display: grid;
+  gap: 0.25rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-sections .card + .card {
+  margin-top: 0;
+}
+
+.admin-sections__item:hover {
+  border-color: var(--color-primary-tint);
+}
+
+.admin-sections__item:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.admin-sections__title {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.admin-trip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-trip-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px dashed var(--color-border);
+}
+
+.admin-trip-list li:last-child {
+  border-bottom: 0;
+}
+
+/* ---------- data tables ---------- */
+
+/* position: relative makes the box contain its visually-hidden header text (absolutely positioned),
+   which otherwise sits at the far end of a wide table and widens the whole page. */
+.table-scroll {
+  position: relative;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--color-border-light);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap; /* rows stay one line; a wide table scrolls inside .table-scroll */
+}
+
+.data-table thead th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  background: var(--color-neutral-soft);
+}
+
+.data-table tbody th {
+  font-weight: 600;
+}
+
+.data-table tbody tr:last-child th,
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.data-table tbody tr:hover {
+  background: var(--color-background);
+}
+
+.data-table .data-table__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 599px) {
+  .data-table--cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .data-table--cards,
+  .data-table--cards tbody,
+  .data-table--cards tr,
+  .data-table--cards th,
+  .data-table--cards td {
+    display: block;
+  }
+
+  .data-table--cards tr {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--color-border-light);
+  }
+
+  .data-table--cards tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .data-table--cards tbody tr:hover {
+    background: none;
+  }
+
+  /* Label floats left, the value (any number of inline parts) flows on the right. */
+  .data-table--cards th,
+  .data-table--cards td,
+  .data-table--cards tbody tr:last-child th,
+  .data-table--cards tbody tr:last-child td {
+    display: flow-root;
+    padding: 0.25rem 0;
+    border: 0;
+    white-space: normal;
+    text-align: right;
+  }
+
+  .data-table--cards [data-label]::before {
+    content: attr(data-label);
+    float: left;
+    margin-right: 1rem;
+    color: var(--color-muted);
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .data-table--cards .data-table__cell--actions {
+    padding-top: 0.5rem;
+    text-align: left;
+  }
+}
+
+.data-table__actions {
+  display: flex;
+  gap: 0.5rem;
 }

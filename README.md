@@ -37,7 +37,7 @@ Nginx gateway (port 8080 locally, 80 on the VM)
    |--> identity-service :3001 --- identity_db
    |--> schedule-service :3002 --- schedule_db
    |--> booking-service  :3003 --- booking_db      calls Identity and Schedule
-   '--> payment-service  :3004 --- payment_db      calls Booking and Bakong (or the mock)
+   '--> payment-service  :3004 --- payment_db      calls Booking and Bakong
 
 Prometheus <-- /metrics on each service        Alloy --> Loki <-- container logs
 Grafana reads both (port 3000)
@@ -68,7 +68,7 @@ The call list and routing rules are in [docs/api-contract/00_Common.md](docs/api
 | Services | Node.js 24 (Docker image `node:24-alpine`), Express 5, JavaScript (CommonJS) |
 | Database | MySQL 8.4, one container per service, accessed with `mysql2` |
 | Authentication | JWT (`jsonwebtoken`), role-based access |
-| Payments | Bakong KHQR (National Bank of Cambodia), behind a mock/Bakong provider switch |
+| Payments | Bakong KHQR (National Bank of Cambodia), the only payment provider (no mock) |
 | Gateway | Nginx 1.28 |
 | Containers | Docker, Docker Compose v2 |
 | CI | GitHub Actions |
@@ -181,10 +181,15 @@ All settings live in a single `.env` file at the repo root. `docker-compose.yml`
 | `MYSQL_ROOT_PASSWORD`, `<SERVICE>_DB_USER`, `<SERVICE>_DB_PASSWORD` | One MySQL user per service database |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The seeded administrator account |
 | `SEAT_HOLD_MINUTES`, `MAX_SEATS_PER_BOOKING`, `CANCEL_CUTOFF_HOURS`, `CURRENCY` | Booking rules (defaults: 5 minutes, 5 seats, 2 hours, KHR) |
-| `PAYMENT_PROVIDER` | Payment provider: `mock` (default, local and demos) or `bakong` (real KHQR). With `bakong`, the five `BAKONG_*` values below are required and checked at startup; with `mock` they are ignored. |
-| `BAKONG_API_URL`, `BAKONG_API_TOKEN` | Bakong Open API address (an http(s) URL) and its token. **The token is secret**: server-side only, never in the frontend, logs, screenshots or GitHub. |
-| `BAKONG_ACCOUNT_ID` | The Bakong account that receives payments, like `name@bank` (at most 32 characters). Not secret: it is inside every KHQR. |
-| `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | Name and city shown in the passenger's banking app when they scan the KHQR. At most 25 and 15 characters (KHQR limits). |
+| `EXPIRY_SWEEP_GRACE_SECONDS` | Optional. An unpaid booking becomes `EXPIRED` this long after its hold ends (0 to 3600, default 120), so a payment made in time can still confirm it. Seats are not kept: others can take them from the end of the hold. |
+| `BAKONG_API_URL`, `BAKONG_API_TOKEN` | **Required.** Bakong is the only payment provider: the payment service refuses to start without these. Use SIT (`https://sit-api-bakong.nbc.org.kh`) for development and testing; production (`https://api-bakong.nbc.gov.kh`) only on the production host. https only. **The token is secret** (it expires after 90 days): server-side only, never in the frontend, logs, screenshots or GitHub. |
+| `BAKONG_ACCOUNT_TYPE`, `BAKONG_ACCOUNT_ID` | **Required.** `individual` (default) or `merchant`, and the Bakong account that receives payments, like `name@bank` (at most 32 characters). Not secret: it is inside every KHQR. |
+| `BAKONG_MERCHANT_NAME`, `BAKONG_MERCHANT_CITY` | **Required.** Name and city shown in the passenger's banking app when they scan the KHQR. At most 25 and 15 characters (KHQR limits). |
+| `BAKONG_MERCHANT_ID`, `BAKONG_ACQUIRING_BANK` | Required only with `BAKONG_ACCOUNT_TYPE=merchant` (from the bank that registered the merchant; at most 32 characters each). |
+| `PAYMENT_QR_EXPIRY_MINUTES` | Optional. How long a KHQR stays payable: 1 to 10 minutes (default 10, the NBC maximum), and never after the seat hold. |
+| `PAYMENT_QR_HOLD_BUFFER_SECONDS` | Optional. The KHQR stops being payable this long before the seat hold ends: 0 to 120 seconds (default 60), so a last-moment payment is verified while the hold runs. |
+| `PAYMENT_PROVIDER` | **Removed.** The mock provider no longer exists. Delete this line from an old `.env`: any value other than `bakong` stops the payment service at startup, so nobody expecting fake payments is silently switched to real Bakong. |
+| `PAYMENT_PROVIDER_MIN_CHECK_SECONDS`, `PAYMENT_JOB_INTERVAL_SECONDS`, `PAYMENT_JOB_BATCH_SIZE`, `PAYMENT_LATE_CHECK_MINUTES`, `PAYMENT_RETRY_MAX_SECONDS` | Payment checks (optional): at most one provider call per payment per 3 seconds; the background job every 30 seconds, 20 payments per group, checks an expired QR for 15 more minutes, backs off up to 3600 seconds. See [services/payment-service/README.md](services/payment-service/README.md). |
 | `IMAGE_NAMESPACE`, `IMAGE_TAG` | Image names and tags, used for registry images on the VM |
 
 **Secrets:**
@@ -253,11 +258,13 @@ The current tests cover the shared template: health checks, the error format, re
 
 Payments use **Bakong KHQR**, Cambodia's national QR payment standard.
 
-**How it will work:**
-1. The Payment Service creates a dynamic KHQR code for a pending booking. The amount comes from the booking, never from the client.
+**How it works** (Bakong is the only provider; there is no mock and no fake payment):
+1. The Payment Service creates a dynamic KHQR code for a pending booking. The amount comes from the booking, never from the client. The QR expires within 10 minutes and never after the seat hold.
 2. The passenger scans it in a banking app.
-3. The server checks the transaction with the Bakong Open API, using the QR's MD5 hash.
-4. Only a verified payment of the correct amount confirms the booking. A QR scan or a screenshot is never treated as proof.
+3. The server checks the transaction with the Bakong Open API (`POST /v1/check_transaction_by_md5`), using the MD5 of that exact QR, when the passenger polls and in a background job.
+4. Only a verified payment of the correct amount and currency, with a transaction hash not used by any other payment, confirms the booking. A QR scan or a screenshot is never treated as proof.
+
+**Development and testing:** use the Bakong **SIT** environment with SIT credentials (register at the NBC Open API site), never production credentials on a laptop. Automated tests never call Bakong: they stub `fetch`. See [services/payment-service/README.md](services/payment-service/README.md) for setup, SIT testing and what to check before production.
 
 ## Team
 

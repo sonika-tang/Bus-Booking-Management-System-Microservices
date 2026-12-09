@@ -235,10 +235,18 @@ async function cancelBooking(bookingId, userId) {
   return cancelled;
 }
 
+// The moment the hold is judged at: when the passenger paid, if that is earlier than now. Payment sends paidAt from
+// its stored row (Bakong's transaction time, or the time Payment first saw the payment, never later than then), so
+// a payment made before the hold ended still counts when the result arrives after it (a slow check, or a retry
+// while Booking was busy or down). A paidAt in the future is treated as now: it never extends the hold.
+const holdCheckedAt = (payment, now) => (payment.paidAt < now ? payment.paidAt : now);
+
 function notPayableReason(booking, payment, now) {
   if (booking.status === 'CONFIRMED') return 'paid_by_another_payment';
   if (booking.status !== 'PENDING_PAYMENT') return 'status';
-  if (booking.hold_expires_at <= now) return 'hold_expired';
+  // A KHQR is made only after its booking: an earlier payment time is not a payment for this booking's hold.
+  if (payment.paidAt < booking.created_at) return 'paid_before_booking';
+  if (booking.hold_expires_at <= holdCheckedAt(payment, now)) return 'hold_expired';
   if (booking.total_amount !== payment.amount) return 'amount';
   if (booking.currency !== payment.currency) return 'currency';
   return null;
@@ -263,9 +271,12 @@ async function confirmPayment(bookingId, payment, requestId) {
       const reason = notPayableReason(booking, payment, now);
       if (reason) throw notPayable(reason);
 
-      // Creation reclaims expired seats without locking this booking, so count the seats that are really kept.
-      const kept = await model.confirmAllocations(connection, bookingId, now);
+      // Creation reclaims expired seats without locking this booking, so count the seats that are really kept: every
+      // seat must still be held by this booking, with a hold that was running when the passenger paid. If another
+      // booking has taken even one of them, nothing is confirmed (the transaction rolls back).
+      const kept = await model.confirmAllocations(connection, bookingId, holdCheckedAt(payment, now));
       if (kept === 0 || kept !== booking.seat_count) throw notPayable('seats_released');
+      if (booking.hold_expires_at <= now) logger.info(log, 'Payment made before the hold ended: confirmed late');
       await model.setConfirmed(connection, bookingId, payment, now);
       return true;
     });
@@ -283,10 +294,13 @@ async function confirmPayment(bookingId, payment, requestId) {
   return { bookingId, status: 'CONFIRMED' };
 }
 
+// Unpaid bookings become EXPIRED EXPIRY_SWEEP_GRACE_SECONDS after their hold ends (see config). Their seats are
+// already free for others from the end of the hold: availability and creation ignore expired holds.
 async function expireUnpaidBookings() {
-  for (const bookingId of await model.findExpiredHoldIds()) {
+  const grace = config.expirySweepGraceSeconds;
+  for (const bookingId of await model.findExpiredHoldIds(grace)) {
     const expired = await model.transaction(async (connection) => {
-      if (!(await model.setExpiredIfDue(connection, bookingId))) return false;
+      if (!(await model.setExpiredIfDue(connection, bookingId, grace))) return false;
       // Creation may have already reclaimed the seat for a different booking.
       await model.releaseAllocations(connection, bookingId);
       return true;

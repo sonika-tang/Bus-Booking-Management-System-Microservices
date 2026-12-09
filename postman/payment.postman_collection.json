@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "04 Payment",
-    "description": "Issues #5 and #6: payment creation. Set passengerToken (see services/payment-service/README.md). Every run creates a fresh booking through Schedule and Booking (bookingBaseUrl, the gateway), pays it, then cancels it so the seat is free again: the collection can be run any number of times. baseUrl is Payment directly; use http://localhost:8080 for the gateway. Without Booking, set useBookingStandIn to true and start tests/fixtures/booking.js: each run then uses a new random booking ID.",
+    "description": "Issues #5, #6 and #9: payment creation, verification and booking confirmation, with Bakong KHQR (the only payment provider: there is no mock and no mock-pay). Set passengerToken (see services/payment-service/README.md). Every run creates a fresh booking through Schedule and Booking (bookingBaseUrl, the gateway), creates its KHQR payment, checks it (PENDING: not paid yet), then cancels the booking so the seat is free again: the collection can be run any number of times. To test a paid payment, use Bakong SIT credentials only: stop after 'Check: not paid yet', pay the QR (qrImage) in a SIT banking app, set paidInBankApp to true, and run from 'Check: paid, booking confirmed'. Never use production credentials or real money. baseUrl is Payment directly; use http://localhost:8080 for the gateway. Without Booking, set useBookingStandIn to true and start tests/fixtures/booking.js: each run then uses a new random booking ID. No secrets are stored here: passengerToken stays empty in the file.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -44,6 +44,18 @@
     {
       "key": "expectedAmount",
       "value": ""
+    },
+    {
+      "key": "provider",
+      "value": ""
+    },
+    {
+      "key": "paidAt",
+      "value": ""
+    },
+    {
+      "key": "paidInBankApp",
+      "value": "false"
     }
   ],
   "item": [
@@ -56,7 +68,7 @@
             "type": "text/javascript",
             "exec": [
               "// Start of a run: forget the previous booking and payment.",
-              "['tripId', 'seatNumber', 'bookingId', 'paymentId', 'expectedAmount'].forEach((key) => pm.collectionVariables.set(key, ''));",
+              "['tripId', 'seatNumber', 'bookingId', 'paymentId', 'expectedAmount', 'provider', 'paidAt'].forEach((key) => pm.collectionVariables.set(key, ''));",
               "if (pm.collectionVariables.get('useBookingStandIn') === 'true') {",
               "  // The stand-in (tests/fixtures/booking.js) treats any new ID as a fresh pending 100-riel booking.",
               "  pm.collectionVariables.set('bookingId', pm.variables.replaceIn('{{$guid}}'));",
@@ -189,11 +201,13 @@
               "  pm.expect(payment.amount).to.eql(Number(pm.variables.get('expectedAmount')));",
               "  pm.expect(payment.currency).to.eql('KHR');",
               "});",
-              "pm.test('Labelled provider and QR image', () => {",
-              "  pm.expect(payment.provider).to.be.oneOf(['MOCK', 'BAKONG']);",
+              "pm.test('Bakong KHQR and QR image', () => {",
+              "  pm.expect(payment.provider).to.eql('BAKONG');",
+              "  pm.expect(payment.qrString).to.match(/^000201/); // EMVCo / KHQR payload",
               "  pm.expect(payment.qrImage).to.match(/^data:image\\/png;base64,/);",
               "});",
-              "pm.test('No md5', () => pm.expect(payment).to.not.have.property('md5'));"
+              "pm.test('No md5', () => pm.expect(payment).to.not.have.property('md5'));",
+              "pm.collectionVariables.set('provider', payment.provider);"
             ]
           }
         }
@@ -215,7 +229,36 @@
           "mode": "raw",
           "raw": "{\n  \"bookingId\": \"{{bookingId}}\",\n  \"amount\": 1\n}"
         }
-      }
+      },
+      "response": [
+        {
+          "name": "Created",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "status": "Created",
+          "code": 201,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"data\": {\n    \"paymentId\": \"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\n    \"paymentReference\": \"PAY-K7Q2M9XD\",\n    \"bookingId\": \"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f\",\n    \"bookingReference\": \"BK-7F3K9Q\",\n    \"amount\": 100,\n    \"currency\": \"KHR\",\n    \"status\": \"PENDING\",\n    \"provider\": \"BAKONG\",\n    \"qrString\": \"00020101021229...6304ABCD\",\n    \"qrImage\": \"data:image/png;base64,iVBORw0KGgo...\",\n    \"expiresAt\": \"2026-12-08T10:05:00.000Z\",\n    \"paidAt\": null,\n    \"createdAt\": \"2026-12-08T10:00:00.000Z\"\n  }\n}"
+        }
+      ]
     },
     {
       "name": "Repeat: same payment",
@@ -273,7 +316,311 @@
             "value": "Bearer {{passengerToken}}"
           }
         ]
-      }
+      },
+      "response": [
+        {
+          "name": "Found",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments/{{paymentId}}"
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"data\": {\n    \"paymentId\": \"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\n    \"paymentReference\": \"PAY-K7Q2M9XD\",\n    \"bookingId\": \"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f\",\n    \"bookingReference\": \"BK-7F3K9Q\",\n    \"amount\": 100,\n    \"currency\": \"KHR\",\n    \"status\": \"PENDING\",\n    \"provider\": \"BAKONG\",\n    \"qrString\": \"00020101021229...6304ABCD\",\n    \"qrImage\": \"data:image/png;base64,iVBORw0KGgo...\",\n    \"expiresAt\": \"2026-12-08T10:05:00.000Z\",\n    \"paidAt\": null,\n    \"createdAt\": \"2026-12-08T10:00:00.000Z\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Check: not paid yet",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('paymentId')) throw new Error('No paymentId: run the collection from the first request.');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const payment = pm.response.json().data;",
+              "pm.test('Still PENDING, Booking not told', () => {",
+              "  pm.expect(payment.status).to.eql('PENDING');",
+              "  pm.expect(payment.paidAt).to.eql(null);",
+              "  pm.expect(payment.bookingNotified).to.eql(false);",
+              "  pm.expect(payment.bookingStatus).to.eql(null);",
+              "});",
+              "pm.test('No md5', () => pm.expect(payment).to.not.have.property('md5'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/payments/{{paymentId}}/check",
+        "description": "Asks the provider whether the QR was paid. No body. Safe to call again at any time; at most one provider call per payment per PAYMENT_PROVIDER_MIN_CHECK_SECONDS (default 3), and a check inside that window answers the stored state."
+      },
+      "response": [
+        {
+          "name": "Not paid yet",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments/{{paymentId}}/check"
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"data\": {\n    \"paymentId\": \"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\n    \"paymentReference\": \"PAY-K7Q2M9XD\",\n    \"bookingId\": \"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f\",\n    \"bookingReference\": \"BK-7F3K9Q\",\n    \"amount\": 100,\n    \"currency\": \"KHR\",\n    \"status\": \"PENDING\",\n    \"provider\": \"BAKONG\",\n    \"qrString\": \"00020101021229...6304ABCD\",\n    \"qrImage\": \"data:image/png;base64,iVBORw0KGgo...\",\n    \"expiresAt\": \"2026-12-08T10:05:00.000Z\",\n    \"paidAt\": null,\n    \"createdAt\": \"2026-12-08T10:00:00.000Z\",\n    \"bookingNotified\": false,\n    \"bookingStatus\": null\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Mock pay: removed (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404: the mock-pay route no longer exists', () => pm.response.to.have.status(404));",
+              "pm.test('NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/payments/{{paymentId}}/mock-pay",
+        "description": "The mock provider was removed: a payment can no longer be faked. This path answers 404 like any unknown route, and nothing changes."
+      },
+      "response": []
+    },
+    {
+      "name": "Check: paid, booking confirmed",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A real KHQR is paid only in a banking app: pay it in a Bakong SIT app, then set paidInBankApp to true.",
+              "if (pm.collectionVariables.get('paidInBankApp') !== 'true') return pm.execution.skipRequest();",
+              "// The first check asked the provider less than 3 seconds ago (PAYMENT_PROVIDER_MIN_CHECK_SECONDS).",
+              "setTimeout(() => {}, 3500);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const payment = pm.response.json().data;",
+              "pm.test('PAID, with a paid time', () => {",
+              "  pm.expect(payment.status).to.eql('PAID');",
+              "  pm.expect(payment.paidAt).to.be.a('string');",
+              "  pm.expect(payment.amount).to.eql(Number(pm.variables.get('expectedAmount')));",
+              "});",
+              "pm.test('Booking confirmed', () => {",
+              "  pm.expect(payment.bookingNotified).to.eql(true);",
+              "  pm.expect(payment.bookingStatus).to.eql('CONFIRMED');",
+              "});",
+              "pm.test('No md5 or transaction hash', () => {",
+              "  pm.expect(payment).to.not.have.property('md5');",
+              "  pm.expect(payment).to.not.have.property('transactionHash');",
+              "});",
+              "pm.collectionVariables.set('paidAt', payment.paidAt);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/payments/{{paymentId}}/check",
+        "description": "After the QR was paid in a Bakong SIT banking app (paidInBankApp = true): Bakong confirms the stored amount and currency, the payment becomes PAID and Booking confirms the booking. Skipped otherwise. Waits PAYMENT_PROVIDER_MIN_CHECK_SECONDS (3) after the first check first."
+      },
+      "response": [
+        {
+          "name": "Paid and confirmed",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments/{{paymentId}}/check"
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"data\": {\n    \"paymentId\": \"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\",\n    \"paymentReference\": \"PAY-K7Q2M9XD\",\n    \"bookingId\": \"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f\",\n    \"bookingReference\": \"BK-7F3K9Q\",\n    \"amount\": 100,\n    \"currency\": \"KHR\",\n    \"status\": \"PAID\",\n    \"provider\": \"BAKONG\",\n    \"qrString\": \"00020101021229...6304ABCD\",\n    \"qrImage\": \"data:image/png;base64,iVBORw0KGgo...\",\n    \"expiresAt\": \"2026-12-08T10:05:00.000Z\",\n    \"paidAt\": \"2026-12-08T10:01:30.000Z\",\n    \"createdAt\": \"2026-12-08T10:00:00.000Z\",\n    \"bookingNotified\": true,\n    \"bookingStatus\": \"CONFIRMED\"\n  }\n}"
+        },
+        {
+          "name": "Provider unavailable",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments/{{paymentId}}/check"
+          },
+          "status": "Service Unavailable",
+          "code": 503,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"error\": {\n    \"code\": \"DEPENDENCY_UNAVAILABLE\",\n    \"message\": \"The payment provider is not available. Please try again.\",\n    \"requestId\": \"7d9e2f0a-1b3c-4d5e-8f6a-9b0c1d2e3f4a\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Check again: nothing changes",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A real KHQR is paid only in a banking app: pay it in a Bakong SIT app, then set paidInBankApp to true.",
+              "if (pm.collectionVariables.get('paidInBankApp') !== 'true') return pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const payment = pm.response.json().data;",
+              "pm.test('Same PAID payment, same paidAt (never verified or sent twice)', () => {",
+              "  pm.expect(payment.status).to.eql('PAID');",
+              "  pm.expect(payment.paidAt).to.eql(pm.collectionVariables.get('paidAt'));",
+              "  pm.expect(payment.bookingStatus).to.eql('CONFIRMED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/payments/{{paymentId}}/check"
+      },
+      "response": []
+    },
+    {
+      "name": "Create payment for a paid booking: 409",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// A real KHQR is paid only in a banking app: pay it in a Bakong SIT app, then set paidInBankApp to true.",
+              "if (pm.collectionVariables.get('paidInBankApp') !== 'true') return pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+              "pm.test('BOOKING_NOT_PAYABLE', () => pm.expect(pm.response.json().error.code).to.eql('BOOKING_NOT_PAYABLE'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"bookingId\": \"{{bookingId}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/payments"
+      },
+      "response": []
     },
     {
       "name": "Unknown payment",
@@ -361,6 +708,127 @@
           "raw": "{\n  \"bookingId\": \"{{bookingId}}\"\n}"
         }
       }
+    },
+    {
+      "name": "Check: unknown payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+              "pm.test('NOT_FOUND', () => pm.expect(pm.response.json().error.code).to.eql('NOT_FOUND'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/payments/00000000-0000-4000-8000-000000000000/check"
+      },
+      "response": [
+        {
+          "name": "Not found",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments/00000000-0000-4000-8000-000000000000/check"
+          },
+          "status": "Not Found",
+          "code": 404,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"message\": \"Payment not found.\",\n    \"requestId\": \"7d9e2f0a-1b3c-4d5e-8f6a-9b0c1d2e3f4a\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Check: invalid payment ID",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+              "pm.test('VALIDATION_ERROR', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{passengerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/payments/no/check"
+      },
+      "response": [
+        {
+          "name": "Invalid ID",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{passengerToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payments/no/check"
+          },
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            }
+          ],
+          "body": "{\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Invalid input.\",\n    \"details\": {\n      \"paymentId\": \"Must be a UUID.\"\n    },\n    \"requestId\": \"7d9e2f0a-1b3c-4d5e-8f6a-9b0c1d2e3f4a\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Check: no token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
+              "pm.test('UNAUTHORIZED', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/api/payments/{{paymentId}}/check"
+      },
+      "response": []
     },
     {
       "name": "Cleanup: cancel the booking",

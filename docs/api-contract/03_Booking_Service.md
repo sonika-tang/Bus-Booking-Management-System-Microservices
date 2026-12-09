@@ -95,9 +95,11 @@ Any other cancel request returns `409 BOOKING_NOT_CANCELLABLE`.
 
 | Situation | Response |
 |---|---|
-| The booking is pending, its holds still exist, and the amount and currency match | `200 { bookingId, status: "CONFIRMED" }` |
+| The booking is pending, every seat is still held by it, the payment was made before the hold ended (`paidAt`, or now if earlier), and the amount and currency match | `200 { bookingId, status: "CONFIRMED" }` |
 | The same `paymentId` is sent again for a booking that's already `CONFIRMED` | `200` with the same response (idempotent) |
-| The booking is expired or cancelled, its seats are gone, or the amount doesn't match | `409 BOOKING_NOT_PAYABLE` |
+| The booking is expired or cancelled, the payment was made at or after the end of the hold, any of its seats was released or taken by another booking, or the amount doesn't match | `409 BOOKING_NOT_PAYABLE` |
+
+The hold is judged at `paidAt`, not when the result arrives, so a payment made in time still confirms when Payment's result is late (a slow check, or a retry while Booking was busy). This never keeps a seat for it: once the hold has ended, another booking can take the seat, and then the payment is refused. A `paidAt` in the future counts as now. The expiry sweep marks an unpaid booking `EXPIRED` `EXPIRY_SWEEP_GRACE_SECONDS` (default 120) after its hold ends.
 
 ## Double-booking rule
 
@@ -115,4 +117,4 @@ Any other cancel request returns `409 BOOKING_NOT_CANCELLABLE`.
 
 ## Environment variables
 
-`IDENTITY_SERVICE_URL`, `SCHEDULE_SERVICE_URL`, `SEAT_HOLD_MINUTES=5`, `MAX_SEATS_PER_BOOKING=5`, `CANCEL_CUTOFF_HOURS=2`, `CURRENCY=KHR`, plus the shared variables.
+`IDENTITY_SERVICE_URL`, `SCHEDULE_SERVICE_URL`, `SEAT_HOLD_MINUTES=5`, `EXPIRY_SWEEP_GRACE_SECONDS=120` (0–3600), `MAX_SEATS_PER_BOOKING=5`, `CANCEL_CUTOFF_HOURS=2`, `CURRENCY=KHR`, plus the shared variables.

@@ -29,6 +29,9 @@ function createPaymentsTable(model) {
       expires_at: payment.expiresAt,
       paid_at: null,
       created_at: payment.createdAt,
+      provider_checked_at: null,
+      next_attempt_at: null,
+      job_attempts: 0,
       ...extra,
     });
   }
@@ -45,7 +48,23 @@ function createPaymentsTable(model) {
     expire: async (paymentId) => {
       await hooks.onExpire?.(paymentId);
       const row = find(paymentId);
-      if (row?.status === 'PENDING') row.status = 'EXPIRED';
+      if (row?.status !== 'PENDING') return false;
+      row.status = 'EXPIRED';
+      return true;
+    },
+    markFailed: async (paymentId) => {
+      const row = find(paymentId);
+      if (row?.status !== 'PENDING') return false;
+      row.status = 'FAILED';
+      return true;
+    },
+    // Like the SQL: PENDING -> FAILED, EXPIRED stays EXPIRED, both flagged; nothing else matches.
+    markMismatch: async (paymentId) => {
+      const row = find(paymentId);
+      if (!row || !['PENDING', 'EXPIRED'].includes(row.status)) return false;
+      if (row.status === 'PENDING') row.status = 'FAILED';
+      row.needs_reconciliation = 1;
+      return true;
     },
     markPaid: async ({ paymentId, transactionHash, paidAt, needsReconciliation }) => {
       if (rows.some((row) => row.transaction_hash === transactionHash)) throw duplicate();
@@ -67,6 +86,65 @@ function createPaymentsTable(model) {
     for (const name of Object.keys(hooks)) delete hooks[name];
 
     model.findById.mockImplementation(async (paymentId) => copy(find(paymentId)));
+    // Like the SQL: only a PAID row matches; flags are only ever set; true on a repeat (FOUND_ROWS).
+    model.markBookingNotified.mockImplementation(async ({ paymentId, needsReconciliation = false }) => {
+      const row = find(paymentId);
+      if (row?.status !== 'PAID') return false;
+      row.booking_notified = 1;
+      if (needsReconciliation) row.needs_reconciliation = 1;
+      return true;
+    });
+
+    // Provider checks and the job: the same conditions as the SQL in models/payment.model.js.
+    const checkable = (row) => row && ['PENDING', 'EXPIRED'].includes(row.status);
+    const due = (row, now) => row.next_attempt_at == null || row.next_attempt_at <= now;
+    const toVerify = (row, q) =>
+      checkable(row) &&
+      row.provider === q.provider &&
+      (row.status === 'PENDING' || row.expires_at > q.expiresAfter) &&
+      !row.needs_reconciliation &&
+      (row.provider_checked_at == null || row.provider_checked_at <= q.checkedBefore) &&
+      due(row, q.now);
+    const toNotify = (row, q) =>
+      row?.status === 'PAID' && !row.booking_notified && !row.needs_reconciliation && due(row, q.now);
+    const listed = (rows, key, limit) =>
+      rows
+        .sort((a, b) => a[key] - b[key])
+        .slice(0, Number(limit))
+        .map((row) => ({ payment_id: row.payment_id, job_attempts: row.job_attempts }));
+    const claim = (condition) => async (q) => {
+      const row = find(q.paymentId);
+      if (!condition(row, q)) return false;
+      row.next_attempt_at = q.leaseUntil;
+      return true;
+    };
+
+    model.claimProviderCheck.mockImplementation(async ({ paymentId, now, checkedBefore }) => {
+      const row = find(paymentId);
+      if (!checkable(row) || (row.provider_checked_at != null && row.provider_checked_at > checkedBefore)) return false;
+      row.provider_checked_at = now;
+      return true;
+    });
+    model.findDueForVerification.mockImplementation(async (q) =>
+      listed(
+        rows.filter((row) => toVerify(row, q)),
+        'expires_at',
+        q.limit,
+      ),
+    );
+    model.findDueForNotification.mockImplementation(async (q) =>
+      listed(
+        rows.filter((row) => toNotify(row, q)),
+        'paid_at',
+        q.limit,
+      ),
+    );
+    model.claimForVerification.mockImplementation(claim(toVerify));
+    model.claimForNotification.mockImplementation(claim(toNotify));
+    model.finishJobAttempt.mockImplementation(async ({ paymentId, attempts, nextAttemptAt }) => {
+      const row = find(paymentId);
+      if (row) Object.assign(row, { job_attempts: attempts, next_attempt_at: nextAttemptAt });
+    });
     model.withBookingLock.mockImplementation(async (bookingId, work) => {
       const previous = queues.get(bookingId) || Promise.resolve();
       let release;

@@ -77,7 +77,9 @@ describe('checkout and KHQR payment', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm and continue to payment' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/trips/${TRIP}`));
     expect(router.state.location.search).toBe('?conflict=14');
-    expect(await screen.findByText(/seats 14 were just taken/i)).toBeInTheDocument();
+    // Wait for the trip to load, otherwise we may find the notice from the loading screen.
+    await screen.findByRole('heading', { name: 'Choose your seats' });
+    expect(screen.getByText(/seats 14 were just taken/i)).toBeInTheDocument();
   });
 
   it('does not offer to book seats that availability already shows as taken', async () => {

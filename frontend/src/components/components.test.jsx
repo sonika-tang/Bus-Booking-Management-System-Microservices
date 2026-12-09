@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConfirmDialog } from './ConfirmDialog.jsx';
 import { ErrorMessage } from './ErrorMessage.jsx';
 import { FormField } from './FormField.jsx';
+import { Icon } from './Icon.jsx';
+import { SelectField } from './SelectField.jsx';
 import { Notice } from './Notice.jsx';
 import { StatusBadge } from './StatusBadge.jsx';
 import { ApiError } from '../api/ApiError.js';
@@ -78,6 +81,127 @@ describe('FormField', () => {
   it('disables the toggle with the input', () => {
     wrap(<FormField label="Password" name="password" type="password" revealable disabled />);
     expect(screen.getByRole('button', { name: 'Show password' })).toBeDisabled();
+  });
+});
+
+describe('SelectField', () => {
+  const CITIES = ['Battambang', 'Phnom Penh', 'Siem Reap'];
+
+  it('is a labelled dropdown with string options and a placeholder', () => {
+    wrap(<SelectField label="Departure" name="origin" options={CITIES} placeholder="Choose a city" defaultValue="" />);
+    const select = screen.getByRole('combobox', { name: 'Departure' });
+    expect(select).toHaveAttribute('name', 'origin');
+    expect(select).toHaveClass('field__input', 'field__select');
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Choose a city', ...CITIES]);
+    // The placeholder shows first but cannot be picked again.
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Choose a city' })).toBeDisabled();
+  });
+
+  it('accepts { value, label, disabled } options', () => {
+    wrap(
+      <SelectField
+        label="Destination"
+        defaultValue="sr"
+        options={[
+          { value: 'pp', label: 'Phnom Penh', disabled: true },
+          { value: 'sr', label: 'Siem Reap' },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: 'Destination' })).toHaveValue('sr');
+    expect(screen.getByRole('option', { name: 'Phnom Penh' })).toBeDisabled();
+  });
+
+  it('works as a controlled field: onChange gets the name and the chosen value', async () => {
+    const changes = [];
+    function Controlled() {
+      const [value, setValue] = useState('');
+      return (
+        <SelectField
+          label="Departure"
+          name="origin"
+          options={CITIES}
+          placeholder="Choose a city"
+          value={value}
+          onChange={(event) => {
+            changes.push([event.target.name, event.target.value]);
+            setValue(event.target.value);
+          }}
+        />
+      );
+    }
+    wrap(<Controlled />);
+    const select = screen.getByRole('combobox', { name: 'Departure' });
+    await userEvent.selectOptions(select, 'Siem Reap');
+    expect(changes).toEqual([['origin', 'Siem Reap']]);
+    expect(select).toHaveValue('Siem Reap');
+  });
+
+  // A native <select>: the browser gives it arrow-key, type-ahead and screen-reader support
+  // (jsdom does not simulate those keys, so this checks it is a real, reachable select).
+  it('is a native select reached with the Tab key', async () => {
+    wrap(<SelectField label="Departure" options={CITIES} defaultValue="Battambang" />);
+    const select = screen.getByRole('combobox', { name: 'Departure' });
+    expect(select.tagName).toBe('SELECT');
+    await userEvent.tab();
+    expect(select).toHaveFocus();
+  });
+
+  it('links the hint to the dropdown', () => {
+    wrap(<SelectField label="Departure" options={CITIES} hint="Where your trip starts." />);
+    const select = screen.getByRole('combobox', { name: 'Departure' });
+    expect(select).toHaveAccessibleDescription('Where your trip starts.');
+    expect(select).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('shows the error in place of the hint and marks the dropdown invalid', () => {
+    const { container } = wrap(
+      <SelectField label="Destination" options={CITIES} hint="Where you are going." error="Choose a destination." />,
+    );
+    const select = screen.getByRole('combobox', { name: 'Destination' });
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(select).toHaveAccessibleDescription('Choose a destination.');
+    expect(screen.queryByText('Where you are going.')).not.toBeInTheDocument();
+    expect(container.firstChild).toHaveClass('field', 'field--invalid');
+  });
+
+  it('can be disabled, for example while the cities load', () => {
+    wrap(<SelectField label="Departure" options={[]} placeholder="Loading cities…" defaultValue="" disabled />);
+    expect(screen.getByRole('combobox', { name: 'Departure' })).toBeDisabled();
+  });
+
+  it('uses the given id, so a page can point to the field', () => {
+    wrap(<SelectField id="trip-origin" label="Departure" options={CITIES} error="Required." />);
+    const select = screen.getByLabelText('Departure');
+    expect(select).toHaveAttribute('id', 'trip-origin');
+    expect(select).toHaveAttribute('aria-describedby', 'trip-origin-error');
+  });
+});
+
+describe('Icon', () => {
+  // The exact paths drawn in the Domnaer mockup (swap: top arrow points left, bottom arrow right).
+  it.each([
+    ['search', 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14ZM20 20l-4-4'],
+    ['swap', 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7'],
+    ['arrowRight', 'M5 12h14M13 6l6 6-6 6'],
+    [
+      'wheel',
+      'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM3.5 10.5l6.6 1M13.9 11.5l6.6-1M12 14v7',
+    ],
+    ['clock', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2'],
+  ])('draws the %s icon as in the mockup', (name, path) => {
+    const { container } = wrap(<Icon name={name} />);
+    expect(container.querySelector('path')).toHaveAttribute('d', path);
+  });
+
+  it('draws a decorative line icon in the design-system style', () => {
+    const { container } = wrap(<Icon name="search" size={20} />);
+    const svg = container.querySelector('svg');
+    expect(svg).toHaveAttribute('aria-hidden', 'true');
+    expect(svg).toHaveAttribute('stroke-width', '1.8');
+    expect(svg).toHaveAttribute('stroke-linecap', 'round');
+    expect(svg).toHaveAttribute('width', '20');
   });
 });
 

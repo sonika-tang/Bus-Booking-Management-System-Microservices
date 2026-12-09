@@ -2,6 +2,8 @@
 // which buttons to offer (the API's answer is always shown if it disagrees).
 export const CANCEL_CUTOFF_MS = 2 * 60 * 60 * 1000;
 
+export const MAX_SEATS = 5;
+
 export function isHoldActive(booking, now) {
   return booking.status === 'PENDING_PAYMENT' && Date.parse(booking.holdExpiresAt) > now;
 }

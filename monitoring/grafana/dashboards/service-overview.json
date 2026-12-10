@@ -1,7 +1,7 @@
 {
   "title": "Bus Booking — Service Overview",
   "uid": "bus-booking-overview",
-  "description": "HTTP traffic, latency, errors, memory and logs for the four business services. Only metrics the shared template already produces; business panels (bookings, payments) are added by the service owners.",
+  "description": "HTTP traffic, latency, errors, memory and logs for the four business services, plus booking attempts, payment status changes and payment-provider latency.",
   "tags": ["bus-booking"],
   "timezone": "browser",
   "schemaVersion": 39,
@@ -139,11 +139,69 @@
       "options": { "showTime": true, "wrapLogMessage": true, "sortOrder": "Descending", "enableLogDetails": true }
     },
     {
+      "id": 9,
+      "type": "bargauge",
+      "title": "Booking attempts by result (count in selected time range)",
+      "description": "bookings_created_total{result}: one count per booking creation attempt that reached the Booking Service. seat_conflict = the seat was already held or booked (409 SEAT_CONFLICT).",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (result) (increase(bookings_created_total[$__range]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0, "min": 0 }, "overrides": [] },
+      "options": { "orientation": "horizontal", "displayMode": "basic", "showUnfilled": true, "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 10,
+      "type": "bargauge",
+      "title": "Payment status changes by status (changes in selected time range, not current totals)",
+      "description": "payments_total{status}: counts committed status changes. PENDING = a payment was created; PAID, FAILED and EXPIRED = a payment moved to that status. It is not the number of payments currently in each status.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (status) (increase(payments_total[$__range]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0, "min": 0 }, "overrides": [] },
+      "options": { "orientation": "horizontal", "displayMode": "basic", "showUnfilled": true, "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Payment provider latency p95 by provider (seconds)",
+      "description": "95th percentile of payment_provider_request_duration_seconds: how long each payment status check with the provider (Bakong) takes. Empty while no checks run.",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 36 },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "histogram_quantile(0.95, sum by (provider, le) (rate(payment_provider_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{provider}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } }
+    },
+    {
       "id": 8,
       "type": "logs",
       "title": "All service logs",
       "datasource": { "type": "loki", "uid": "loki" },
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 28 },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 44 },
       "targets": [
         {
           "refId": "A",

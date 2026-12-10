@@ -58,11 +58,14 @@ npm.cmd --prefix services/booking-service test -- --runInBand
 
 The Jest tests cover validation, authentication, server-side pricing, request IDs, duplicate-key and deadlock responses, the exact cancellation cutoff, the sweep interval, every response of the internal endpoints, and counter behavior after a failed commit.
 
-For the team stack, configure the root `.env` and run `docker compose up --build -d booking-service`. A fresh Booking database loads the migration automatically. Apply it in place for an existing Booking database:
+For the team stack, configure the root `.env` and run `docker compose up --build -d booking-service`. A fresh Booking database runs every file in `db/init` automatically. An existing one keeps its data and is updated by the migration script (`deploy.sh` runs it on the VM):
 
-```powershell
-docker compose exec -T booking-db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysql -u root booking_db < /docker-entrypoint-initdb.d/002_bookings.sql'
+```bash
+docker compose up -d --wait identity-db schedule-db booking-db payment-db
+bash infrastructure/scripts/migrate.sh
 ```
+
+If the logs show `Booking expiry sweep failed` with `ER_BAD_FIELD_ERROR`, your database is older than Dec 5 and needs this step (issue #54). Running `002_bookings.sql` again does nothing, because the table already exists.
 
 ## Verify concurrency with isolated MySQL
 

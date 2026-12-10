@@ -3,7 +3,7 @@
 # MySQL only runs db/init on an empty volume, so a file added later never runs on the VM by itself.
 # Safe to run any time: a file is skipped if it isn't in this version yet or the database already has it.
 #
-#   docker compose up -d --wait payment-db   # locally the database must be running
+#   docker compose up -d --wait identity-db schedule-db booking-db payment-db   # locally every database must run
 #   bash infrastructure/scripts/migrate.sh   # deploy.sh runs it on every deployment
 #
 # New database change: add the SQL file to db/init, then add an apply_once line at the bottom.
@@ -38,3 +38,4 @@ apply_once() {
 
 echo "==> Applying database changes"
 apply_once payment-db payment_db services/payment-service/db/init/002_payment_checks.sql payments provider_checked_at
+apply_once booking-db booking_db services/booking-service/db/init/003_booking_payment_columns.sql bookings expired_at

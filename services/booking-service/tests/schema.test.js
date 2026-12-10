@@ -32,3 +32,20 @@ it.each([
 ])('bookings has the nullable column %s', (definition) => {
   expect(lines).toContain(definition);
 });
+
+// Issue #54: a database created before Dec 5 gets these from 003, so 003 must add exactly what 002 has.
+const migration = fs.readFileSync(path.join(__dirname, '..', 'db', 'init', '003_booking_payment_columns.sql'), 'utf8');
+
+it.each([
+  'expired_at DATETIME(3) NULL',
+  'payment_id CHAR(36) NULL',
+  'payment_reference VARCHAR(16) NULL',
+  'paid_at DATETIME(3) NULL',
+  'UNIQUE KEY uq_booking_payment (payment_id)',
+  'KEY ix_bookings_user_created (user_id, created_at)',
+  'KEY ix_bookings_trip (trip_id)',
+  'KEY ix_bookings_status_hold (status, hold_expires_at)',
+])('003 adds %s to an old bookings table, as 002 defines it', (definition) => {
+  expect(lines).toContain(definition);
+  expect(migration).toContain(definition);
+});

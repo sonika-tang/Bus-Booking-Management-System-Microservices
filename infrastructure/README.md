@@ -82,7 +82,7 @@ To add a database change:
 To apply it to your local database without losing data:
 
 ```bash
-docker compose up -d --wait payment-db
+docker compose up -d --wait identity-db schedule-db booking-db payment-db
 bash infrastructure/scripts/migrate.sh
 ```
 

@@ -1,0 +1,1351 @@
+{
+    "info": {
+        "name": "Bus Booking - E2E",
+        "description": "End-to-end flow through the gateway, in the order of docs/acceptance-scenarios.md. Run top to bottom on a fresh database. Needs an environment with baseUrl, adminEmail and adminPassword.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "variable": [
+        {
+            "key": "runId",
+            "value": ""
+        },
+        {
+            "key": "passwordA",
+            "value": ""
+        },
+        {
+            "key": "passwordB",
+            "value": ""
+        },
+        {
+            "key": "emailA",
+            "value": ""
+        },
+        {
+            "key": "emailB",
+            "value": ""
+        },
+        {
+            "key": "tokenA",
+            "value": ""
+        },
+        {
+            "key": "tokenB",
+            "value": ""
+        },
+        {
+            "key": "userIdA",
+            "value": ""
+        },
+        {
+            "key": "adminToken",
+            "value": ""
+        },
+        {
+            "key": "plateNumber",
+            "value": ""
+        },
+        {
+            "key": "busId",
+            "value": ""
+        },
+        {
+            "key": "routeId",
+            "value": ""
+        },
+        {
+            "key": "tripId",
+            "value": ""
+        },
+        {
+            "key": "tripDate",
+            "value": ""
+        },
+        {
+            "key": "departureTime",
+            "value": ""
+        },
+        {
+            "key": "arrivalTime",
+            "value": ""
+        },
+        {
+            "key": "fare",
+            "value": "15000"
+        },
+        {
+            "key": "bookingId",
+            "value": ""
+        },
+        {
+            "key": "bookingReference",
+            "value": ""
+        },
+        {
+            "key": "paymentId",
+            "value": ""
+        },
+        {
+            "key": "provider",
+            "value": ""
+        },
+        {
+            "key": "qrHoldBufferSeconds",
+            "value": "60"
+        }
+    ],
+    "event": [
+        {
+            "listen": "test",
+            "script": {
+                "exec": [
+                    "// Runs after every request: every error must use the contract's error shape.",
+                    "if (pm.response.code >= 400) {",
+                    "  pm.test('error uses the contract shape', () => {",
+                    "    const e = pm.response.json().error;",
+                    "    pm.expect(e).to.be.an('object');",
+                    "    pm.expect(e.code).to.be.a('string');",
+                    "    pm.expect(e.message).to.be.a('string');",
+                    "    pm.expect(e.requestId).to.be.a('string');",
+                    "  });",
+                    "}"
+                ]
+            }
+        }
+    ],
+    "item": [
+        {
+            "name": "1 Auth (AS-01, AS-02)",
+            "item": [
+                {
+                    "name": "Register passenger A (201)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"fullName\": \"E2E Passenger A\", \"email\": \"{{emailA}}\", \"phone\": \"012345678\", \"password\": \"{{passwordA}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/register"
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "exec": [
+                                    "// New users on every run, so the collection can run many times in a row.",
+                                    "const runId = Date.now().toString();",
+                                    "pm.collectionVariables.set('runId', runId);",
+                                    "pm.collectionVariables.set('emailA', `e2e.a.${runId}@example.com`);",
+                                    "pm.collectionVariables.set('emailB', `e2e.b.${runId}@example.com`);",
+                                    "pm.collectionVariables.set('passwordA', `TestA-${runId}`);",
+                                    "pm.collectionVariables.set('passwordB', `TestB-${runId}`);"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('201 PASSENGER user, no password returned', () => {",
+                                    "  pm.response.to.have.status(201);",
+                                    "  const u = pm.response.json().data;",
+                                    "  pm.expect(u.userId).to.be.a('string');",
+                                    "  pm.expect(u.email).to.eql(pm.collectionVariables.get('emailA'));",
+                                    "  pm.expect(u.role).to.eql('PASSENGER');",
+                                    "  pm.expect(u).to.not.have.any.keys('password', 'passwordHash');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Register same email again (409 EMAIL_TAKEN)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"fullName\": \"E2E Passenger A\", \"email\": \"{{emailA}}\", \"phone\": \"012345678\", \"password\": \"{{passwordA}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/register"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('409 EMAIL_TAKEN', () => {",
+                                    "  pm.response.to.have.status(409);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('EMAIL_TAKEN');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Register passenger B (201)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"fullName\": \"E2E Passenger B\", \"email\": \"{{emailB}}\", \"phone\": \"098765432\", \"password\": \"{{passwordB}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/register"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('201', () => pm.response.to.have.status(201));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Login passenger A (200)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"email\": \"{{emailA}}\", \"password\": \"{{passwordA}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/login"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const d = pm.response.json().data;",
+                                    "pm.test('200 Bearer token for a PASSENGER', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(d.accessToken).to.be.a('string');",
+                                    "  pm.expect(d.tokenType).to.eql('Bearer');",
+                                    "  pm.expect(d.user.role).to.eql('PASSENGER');",
+                                    "});",
+                                    "pm.collectionVariables.set('tokenA', d.accessToken);",
+                                    "pm.collectionVariables.set('userIdA', d.user.userId);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Login passenger B (200)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"email\": \"{{emailB}}\", \"password\": \"{{passwordB}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/login"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 with a token', () => pm.response.to.have.status(200));",
+                                    "pm.collectionVariables.set('tokenB', pm.response.json().data.accessToken);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Login wrong password (401 INVALID_CREDENTIALS)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"email\": \"{{emailA}}\", \"password\": \"wrong-password\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/login"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('401 INVALID_CREDENTIALS', () => {",
+                                    "  pm.response.to.have.status(401);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('INVALID_CREDENTIALS');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Login admin (200, role ADMIN)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"email\": \"{{adminEmail}}\", \"password\": \"{{adminPassword}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/auth/login"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const d = pm.response.json().data;",
+                                    "pm.test('200 token with role ADMIN', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(d.user.role).to.eql('ADMIN');",
+                                    "});",
+                                    "pm.collectionVariables.set('adminToken', d.accessToken);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "My profile (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/users/me"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 with my own profile', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.userId).to.eql(pm.collectionVariables.get('userIdA'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "2 Schedule (AS-03, AS-04, AS-05)",
+            "item": [
+                {
+                    "name": "Admin creates a bus (201)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{adminToken}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"name\": \"E2E Bus\", \"plateNumber\": \"{{plateNumber}}\", \"seatCapacity\": 20 }"
+                        },
+                        "url": "{{baseUrl}}/api/schedule/buses"
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "exec": [
+                                    "pm.collectionVariables.set('plateNumber', 'E2E-' + pm.collectionVariables.get('runId').slice(-8));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('201 bus', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('busId', pm.response.json().data.busId);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Admin creates route Siem Reap -> Phnom Penh (201, or 400 if it exists)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{adminToken}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"origin\": \"Siem Reap\", \"destination\": \"Phnom Penh\" }"
+                        },
+                        "url": "{{baseUrl}}/api/schedule/routes"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('201 on a fresh database, 400 duplicate on later runs', () => {",
+                                    "  pm.expect(pm.response.code).to.be.oneOf([201, 400]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Admin lists routes (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{adminToken}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/schedule/routes"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const route = pm.response.json().data.find((r) => r.origin === 'Siem Reap' && r.destination === 'Phnom Penh');",
+                                    "pm.test('200 includes Siem Reap -> Phnom Penh', () => pm.expect(route).to.exist);",
+                                    "if (route) pm.collectionVariables.set('routeId', route.routeId);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Admin creates a trip (201 SCHEDULED)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{adminToken}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"busId\": \"{{busId}}\", \"routeId\": \"{{routeId}}\", \"departureTime\": \"{{departureTime}}\", \"arrivalTime\": \"{{arrivalTime}}\", \"fare\": {{fare}} }"
+                        },
+                        "url": "{{baseUrl}}/api/schedule/trips"
+                    },
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "exec": [
+                                    "// 2 days ahead: bookable, and more than 2 hours before departure so it can be cancelled later.",
+                                    "const dep = new Date(Date.now() + 2 * 86400e3);",
+                                    "dep.setUTCMinutes(0, 0, 0);",
+                                    "pm.collectionVariables.set('departureTime', dep.toISOString());",
+                                    "pm.collectionVariables.set('arrivalTime', new Date(dep.getTime() + 6 * 3600e3).toISOString());",
+                                    "pm.collectionVariables.set('tripDate', new Date(dep.getTime() + 7 * 3600e3).toISOString().slice(0, 10));"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const t = pm.response.json().data;",
+                                    "pm.test('201 SCHEDULED, fare in whole KHR', () => {",
+                                    "  pm.response.to.have.status(201);",
+                                    "  pm.expect(t.status).to.eql('SCHEDULED');",
+                                    "  pm.expect(Number.isInteger(t.fare)).to.be.true;",
+                                    "  pm.expect(t.currency).to.eql('KHR');",
+                                    "});",
+                                    "pm.collectionVariables.set('tripId', t.tripId);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Search trips (200, includes the new trip, sorted)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/search?origin=Siem Reap&destination=Phnom Penh&date={{tripDate}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const trips = pm.response.json().data;",
+                                    "pm.test('200 with the new trip', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(trips.map((t) => t.tripId)).to.include(pm.collectionVariables.get('tripId'));",
+                                    "});",
+                                    "pm.test('sorted by departure', () => {",
+                                    "  const times = trips.map((t) => t.departureTime);",
+                                    "  pm.expect(times).to.eql([...times].sort());",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Search without date (400 VALIDATION_ERROR)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/search?origin=Siem Reap&destination=Phnom Penh"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('400 VALIDATION_ERROR', () => {",
+                                    "  pm.response.to.have.status(400);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Trip details (200)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/{{tripId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 with the trip', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  const t = pm.response.json().data;",
+                                    "  pm.expect(t.tripId).to.eql(pm.collectionVariables.get('tripId'));",
+                                    "  pm.expect(t.fare).to.eql(Number(pm.collectionVariables.get('fare')));",
+                                    "  pm.expect(t.bus.seatCapacity).to.eql(20);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "3 Booking (AS-05, AS-06, AS-07, AS-11)",
+            "item": [
+                {
+                    "name": "Seat availability before booking (200)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/bookings/trips/{{tripId}}/availability"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const d = pm.response.json().data;",
+                                    "pm.test('200 with seats 14 and 15 free', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(d.seatCapacity).to.eql(20);",
+                                    "  pm.expect(d.availableSeats).to.include.members([14, 15]);",
+                                    "  pm.expect(d.unavailableSeats).to.be.an('array');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger A books seats 14 and 15 (201 PENDING_PAYMENT)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"tripId\": \"{{tripId}}\", \"seatNumbers\": [14, 15] }"
+                        },
+                        "url": "{{baseUrl}}/api/bookings"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const b = pm.response.json().data;",
+                                    "const fare = Number(pm.collectionVariables.get('fare'));",
+                                    "pm.test('201 PENDING_PAYMENT', () => {",
+                                    "  pm.response.to.have.status(201);",
+                                    "  pm.expect(b.status).to.eql('PENDING_PAYMENT');",
+                                    "  pm.expect(b.seatNumbers).to.have.members([14, 15]);",
+                                    "});",
+                                    "pm.test('totalAmount = fare x 2, in KHR', () => {",
+                                    "  pm.expect(b.totalAmount).to.eql(fare * 2);",
+                                    "  pm.expect(b.currency).to.eql('KHR');",
+                                    "});",
+                                    "pm.test('seats held for 5 minutes', () => {",
+                                    "  const holdMs = new Date(b.holdExpiresAt) - new Date(b.createdAt);",
+                                    "  pm.expect(holdMs).to.be.within(5 * 60e3 - 5e3, 5 * 60e3 + 5e3);",
+                                    "});",
+                                    "pm.collectionVariables.set('bookingId', b.bookingId);",
+                                    "pm.collectionVariables.set('bookingReference', b.bookingReference);"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Seat availability after booking (14 and 15 unavailable)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/bookings/trips/{{tripId}}/availability"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const d = pm.response.json().data;",
+                                    "pm.test('14 and 15 are unavailable', () => {",
+                                    "  pm.expect(d.unavailableSeats).to.include.members([14, 15]);",
+                                    "  pm.expect(d.availableSeats).to.not.include.members([14]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger B books seat 14 (409 SEAT_CONFLICT)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenB}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"tripId\": \"{{tripId}}\", \"seatNumbers\": [14] }"
+                        },
+                        "url": "{{baseUrl}}/api/bookings"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('409 SEAT_CONFLICT with unavailableSeats [14]', () => {",
+                                    "  pm.response.to.have.status(409);",
+                                    "  const e = pm.response.json().error;",
+                                    "  pm.expect(e.code).to.eql('SEAT_CONFLICT');",
+                                    "  pm.expect(e.details.unavailableSeats).to.eql([14]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger A lists my bookings (200, own only)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const list = pm.response.json().data;",
+                                    "pm.test('200 includes my booking, and only mine', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(list.map((b) => b.bookingId)).to.include(pm.collectionVariables.get('bookingId'));",
+                                    "  list.forEach((b) => pm.expect(b.userId).to.eql(pm.collectionVariables.get('userIdA')));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger A opens the booking (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings/{{bookingId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 with the copied passenger name', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.passengerName).to.eql('E2E Passenger A');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger B opens A's booking (404)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenB}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings/{{bookingId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('404: another user\\'s booking is hidden', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "4 Payment (AS-08; AS-09 is paid by hand in a Bakong app)",
+            "item": [
+                {
+                    "name": "Passenger A creates a payment (201 PENDING)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"bookingId\": \"{{bookingId}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/payments"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const p = pm.response.json().data;",
+                                    "const fare = Number(pm.collectionVariables.get('fare'));",
+                                    "pm.test('201 PENDING', () => {",
+                                    "  pm.response.to.have.status(201);",
+                                    "  pm.expect(p.status).to.eql('PENDING');",
+                                    "  pm.expect(p.bookingId).to.eql(pm.collectionVariables.get('bookingId'));",
+                                    "});",
+                                    "pm.test('amount and currency come from the booking', () => {",
+                                    "  pm.expect(p.amount).to.eql(fare * 2);",
+                                    "  pm.expect(p.currency).to.eql('KHR');",
+                                    "});",
+                                    "pm.test('provider BAKONG with a KHQR, MD5 never returned', () => {",
+                                    "  pm.expect(p.provider).to.eql('BAKONG');",
+                                    "  pm.expect(p.qrString).to.match(/^000201/);",
+                                    "  pm.expect(p.qrImage).to.match(/^data:image\\/png;base64,/);",
+                                    "  pm.expect(p).to.not.have.any.keys('md5', 'md5Hash');",
+                                    "});",
+                                    "pm.collectionVariables.set('paymentId', p.paymentId);",
+                                    "pm.collectionVariables.set('provider', p.provider);",
+                                    "// The QR ends PAYMENT_QR_HOLD_BUFFER_SECONDS before the booking's hold, and never lives more than 10 minutes.",
+                                    "pm.sendRequest({",
+                                    "  url: pm.variables.get('baseUrl') + '/api/bookings/' + pm.collectionVariables.get('bookingId'),",
+                                    "  header: { Authorization: 'Bearer ' + pm.collectionVariables.get('tokenA') },",
+                                    "}, (err, res) => {",
+                                    "  pm.test('expiresAt = holdExpiresAt minus the buffer (at most 10 minutes)', () => {",
+                                    "    pm.expect(err).to.eql(null);",
+                                    "    const bufferMs = Number(pm.collectionVariables.get('qrHoldBufferSeconds')) * 1000;",
+                                    "    const expected = Math.min(Date.parse(res.json().data.holdExpiresAt) - bufferMs, Date.parse(p.createdAt) + 10 * 60 * 1000);",
+                                    "    pm.expect(Date.parse(p.expiresAt)).to.eql(expected);",
+                                    "  });",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Create the payment again (200, same payment)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"bookingId\": \"{{bookingId}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/payments"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 returns the existing PENDING payment', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.paymentId).to.eql(pm.collectionVariables.get('paymentId'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger B pays for A's booking (404)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenB}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"bookingId\": \"{{bookingId}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/payments"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('404: not your booking', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Mock pay no longer exists (404)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/payments/{{paymentId}}/mock-pay"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "// Bakong is the only provider: a payment is paid only in a real banking app.",
+                                    "pm.test('404 NOT_FOUND', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Check before paying (200 PENDING)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/payments/{{paymentId}}/check"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "// Asks Bakong. Nobody has scanned the QR, so the answer is 'not paid yet'.",
+                                    "// A 503 here means Bakong refused the call (check BAKONG_API_TOKEN) or is down.",
+                                    "const p = pm.response.json().data;",
+                                    "pm.test('200 PENDING, booking not confirmed', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(p.status).to.eql('PENDING');",
+                                    "  pm.expect(p.paidAt).to.eql(null);",
+                                    "  pm.expect(p.bookingStatus).to.eql(null);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Get payment (200 PENDING)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/payments/{{paymentId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 PENDING (stored status)', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.status).to.eql('PENDING');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Booking is still PENDING_PAYMENT (200)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings/{{bookingId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('PENDING_PAYMENT: not confirmed without a real payment', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.status).to.eql('PENDING_PAYMENT');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "5 Cancel and access rules (AS-12 to AS-15)",
+            "item": [
+                {
+                    "name": "Passenger A cancels the unpaid booking (200 CANCELLED)",
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings/{{bookingId}}/cancel"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "const b = pm.response.json().data;",
+                                    "pm.test('200 CANCELLED with cancelledAt', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(b.status).to.eql('CANCELLED');",
+                                    "  pm.expect(b.cancelledAt).to.be.a('string');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Seats 14 and 15 are free again",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/bookings/trips/{{tripId}}/availability"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('14 and 15 available', () => {",
+                                    "  pm.expect(pm.response.json().data.availableSeats).to.include.members([14, 15]);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Cancel again (409 BOOKING_NOT_CANCELLABLE)",
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings/{{bookingId}}/cancel"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('409 BOOKING_NOT_CANCELLABLE', () => {",
+                                    "  pm.response.to.have.status(409);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('BOOKING_NOT_CANCELLABLE');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Pay the cancelled booking (409 BOOKING_NOT_PAYABLE)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"bookingId\": \"{{bookingId}}\" }"
+                        },
+                        "url": "{{baseUrl}}/api/payments"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('409 BOOKING_NOT_PAYABLE', () => {",
+                                    "  pm.response.to.have.status(409);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('BOOKING_NOT_PAYABLE');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Admin cancels the trip (200 CANCELLED)",
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{adminToken}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"status\": \"CANCELLED\" }"
+                        },
+                        "url": "{{baseUrl}}/api/schedule/trips/{{tripId}}/status"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('200 CANCELLED', () => {",
+                                    "  pm.response.to.have.status(200);",
+                                    "  pm.expect(pm.response.json().data.status).to.eql('CANCELLED');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Cancelled trip is gone from search",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/trips/search?origin=Siem Reap&destination=Phnom Penh&date={{tripDate}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('not in search results', () => {",
+                                    "  const ids = pm.response.json().data.map((t) => t.tripId);",
+                                    "  pm.expect(ids).to.not.include(pm.collectionVariables.get('tripId'));",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger B books the cancelled trip (409 TRIP_NOT_BOOKABLE)",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenB}}"
+                            },
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{ \"tripId\": \"{{tripId}}\", \"seatNumbers\": [1] }"
+                        },
+                        "url": "{{baseUrl}}/api/bookings"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('409 TRIP_NOT_BOOKABLE', () => {",
+                                    "  pm.response.to.have.status(409);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('TRIP_NOT_BOOKABLE');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger calls a Schedule admin endpoint (403)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/schedule/buses"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('403 FORBIDDEN', () => {",
+                                    "  pm.response.to.have.status(403);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('FORBIDDEN');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Passenger calls a Booking admin endpoint (403)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Authorization",
+                                "value": "Bearer {{tokenA}}"
+                            }
+                        ],
+                        "url": "{{baseUrl}}/api/bookings/trips/{{tripId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('403 FORBIDDEN', () => pm.response.to.have.status(403));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "No token on an admin endpoint (401)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/api/schedule/buses"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('401 UNAUTHORIZED', () => {",
+                                    "  pm.response.to.have.status(401);",
+                                    "  pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Internal endpoint through the gateway (404)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/internal/trips/{{tripId}}"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('404: never exposed', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "Metrics through the gateway (404)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{baseUrl}}/metrics"
+                    },
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "exec": [
+                                    "pm.test('404: never exposed', () => pm.response.to.have.status(404));"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,7 @@
+﻿AS-16 service-down test (local)
+Stopped: schedule-service
+POST /api/bookings -> HTTP 503 {"error":{"code":"DEPENDENCY_UNAVAILABLE","message":"schedule-service is not available.","requestId":"4ae00e07bd1182ab46f8325e91ecbbd5"}}
+/health/identity -> 200 ok
+/health/schedule -> 503 DEPENDENCY_UNAVAILABLE (stopped on purpose)
+/health/booking  -> 200 ok
+/health/payment  -> 200 ok

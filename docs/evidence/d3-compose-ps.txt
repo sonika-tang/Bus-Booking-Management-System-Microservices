@@ -1,0 +1,11 @@
+﻿SERVICE            STATE     STATUS
+booking-db         running   Up 29 minutes (healthy)
+booking-service    running   Up 28 minutes (healthy)
+frontend           running   Up 29 minutes (healthy)
+gateway            running   Up 28 minutes (healthy)
+identity-db        running   Up 29 minutes (healthy)
+identity-service   running   Up 28 minutes (healthy)
+payment-db         running   Up 29 minutes (healthy)
+payment-service    running   Up 28 minutes (healthy)
+schedule-db        running   Up 29 minutes (healthy)
+schedule-service   running   Up 16 minutes (healthy)

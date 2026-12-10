@@ -1,0 +1,10 @@
+D1 on the VM: Loki query {service_name=~".+"} |= "79fa0eb3fccdee5422ed1283d6274adb"
+(the AS-09 payment check request), 2026-12-10. 5 lines, oldest first:
+
+2026-12-10T01:23:37.154Z  payment-service  Payment recorded as paid
+2026-12-10T01:23:37.203Z  booking-service  POST /internal/bookings/fad4ce58-6e75-44d9-a465-99af4239e4da/payment-result -> 200
+2026-12-10T01:23:37.215Z  payment-service  calls booking-service: POST /internal/bookings/fad4ce58-6e75-44d9-a465-99af4239e4da/payment-result -> 200 (47 ms)
+2026-12-10T01:23:37+00:00  gateway          POST /api/payments/c6f25819-25c3-4e0a-bbf2-432d63abb9e6/check -> 200 (upstream payment-service)
+2026-12-10T01:23:37.259Z  payment-service  POST /api/payments/c6f25819-25c3-4e0a-bbf2-432d63abb9e6/check -> 200
+
+Payment -> Booking: payment-service calls booking-service /internal/bookings/{id}/payment-result with the same requestId.

@@ -1,0 +1,11 @@
+AS-10 hold expiry test (VM, http://34.87.124.138), 2026-12-10
+Booking BK-RFYBMR (seat 40, Phnom Penh -> Siem Reap, 12 Dec), new test passenger, never paid
+created_at      2026-12-10T01:21:23Z
+hold_expires_at 2026-12-10T01:26:23Z (5 minutes)
+
+01:27:43Z  seat 40 available again: True   status: PENDING_PAYMENT (inside the 2-minute grace)
+01:29:10Z  seat 40 available again: True   status: EXPIRED
+
+Since #45 the seat is freed when the hold ends, and the booking is marked EXPIRED
+up to 2 minutes later (EXPIRY_SWEEP_GRACE_SECONDS=120, sweep every 30 s), so a
+payment made just before the hold ended can still confirm it.

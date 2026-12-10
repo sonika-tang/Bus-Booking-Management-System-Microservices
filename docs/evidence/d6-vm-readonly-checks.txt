@@ -1,0 +1,7 @@
+﻿AS-04 search            -> HTTP 200
+AS-04 search, no date   -> {"error":{"code":"VALIDATION_ERROR","message":"Invalid input.","details":{"date":"Required."},"requestId":"e9a3e3fbe12bb841468f47b1b36d3b83"}} HTTP 400
+AS-05 trip details      -> HTTP 200
+AS-05 availability      -> HTTP 200
+AS-14 bookings, no token-> {"error":{"code":"UNAUTHORIZED","message":"A valid login token is required.","requestId":"cea94749b8db36adcf8b487345c2a802"}} HTTP 401
+AS-15 /internal         -> {"error":{"code":"NOT_FOUND","message":"No route for this path.","requestId":"6428041ae9cba2f3f0eeb817f63701ee"}} HTTP 404
+AS-15 /metrics          -> {"error":{"code":"NOT_FOUND","message":"No route for this path.","requestId":"8cb3ca3cfeccaa65681deec7720bf8da"}} HTTP 404

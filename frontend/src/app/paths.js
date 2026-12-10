@@ -27,5 +27,15 @@ export const paths = {
   admin: () => '/admin',
   adminBuses: () => '/admin/buses',
   adminRoutes: () => '/admin/routes',
-  adminTrips: () => '/admin/trips',
+  /** Admin trip list. With { date } (YYYY-MM-DD, Phnom Penh day) it opens that day. */
+  adminTrips: ({ date } = {}) => (date ? `/admin/trips?${new URLSearchParams({ date })}` : '/admin/trips'),
+  adminNewTrip: () => '/admin/trips/new',
+  /** One trip with its bookings. */
+  adminTripBookings: (tripId) => `/admin/trips/${id(tripId)}`,
+  /** Bookings by trip: pick a day, then a trip. With { date, tripId } it opens that trip's bookings. */
+  adminBookings: ({ date, tripId } = {}) => {
+    // toString(), not URLSearchParams.size: size needs Safari 17 / Chrome 113.
+    const query = new URLSearchParams(Object.entries({ date, tripId }).filter(([, value]) => value)).toString();
+    return query ? `/admin/bookings?${query}` : '/admin/bookings';
+  },
 };

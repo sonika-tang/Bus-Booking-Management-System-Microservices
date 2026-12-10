@@ -18,7 +18,12 @@ import { ConfirmationPage } from '../features/checkout/ConfirmationPage.jsx';
 import { BookingListPage } from '../features/bookings/BookingListPage.jsx';
 import { BookingDetailPage } from '../features/bookings/BookingDetailPage.jsx';
 import { AdminDashboardPage } from '../features/admin/AdminDashboardPage.jsx';
-import { AdminSectionPage } from '../features/admin/AdminSectionPage.jsx';
+import { BusesPage } from '../features/admin/BusesPage.jsx';
+import { RoutesPage } from '../features/admin/RoutesPage.jsx';
+import { TripsPage } from '../features/admin/TripsPage.jsx';
+import { NewTripPage } from '../features/admin/NewTripPage.jsx';
+import { TripBookingsPage } from '../features/admin/TripBookingsPage.jsx';
+import { BookingsPage } from '../features/admin/BookingsPage.jsx';
 
 // Every screen has its own route and feature folder (#15). Exported for tests (createMemoryRouter).
 export const routes = [
@@ -70,9 +75,14 @@ export const routes = [
         element: <AdminLayout />,
         children: [
           { index: true, element: <AdminDashboardPage /> },
-          { path: 'buses', element: <AdminSectionPage title="Buses" /> },
-          { path: 'routes', element: <AdminSectionPage title="Routes" /> },
-          { path: 'trips', element: <AdminSectionPage title="Trips" /> },
+          { path: 'buses', element: <BusesPage /> },
+          { path: 'routes', element: <RoutesPage /> },
+          { path: 'trips', element: <TripsPage /> },
+          // 'new' is matched before ':tripId' (React Router ranks static segments first).
+          { path: 'trips/new', element: <NewTripPage /> },
+          { path: 'trips/:tripId', element: <TripBookingsPage /> },
+          { path: 'bookings', element: <BookingsPage /> },
+          { path: '*', element: <NotFoundPage /> },
         ],
       },
     ],

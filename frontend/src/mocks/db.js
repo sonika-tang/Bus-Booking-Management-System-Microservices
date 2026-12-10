@@ -3,7 +3,7 @@ import { seedMockData } from './fixtures.js';
 // In-memory state of the mock backend. In the browser it is saved to localStorage, so a page
 // refresh keeps registered users and bookings (needed to test "stay signed in after refresh").
 const STORAGE_KEY = 'bus-booking.mock-db';
-const VERSION = 1;
+const VERSION = 2; // 2: buses and routes (admin, #21)
 const MAX_AGE_MS = 12 * 60 * 60 * 1000; // re-seed stale data so sample trips stay in the future
 
 export const mockConfig = {

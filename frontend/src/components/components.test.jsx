@@ -251,6 +251,104 @@ describe('ConfirmDialog', () => {
     wrap(<ConfirmDialog open={false} title="Hidden" confirmLabel="Yes" onConfirm={() => {}} onCancel={() => {}} />);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
+
+  it('keeps focus inside while busy, when both buttons are disabled', async () => {
+    setup({ busy: true });
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveFocus();
+    await userEvent.tab();
+    expect(dialog).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(dialog).toHaveFocus();
+  });
+});
+
+describe('ConfirmDialog keyboard focus', () => {
+  // A page with controls around the button that opens the dialog, like the real pages.
+  function Page({ body = null, removeOpenerOnConfirm = false }) {
+    const [open, setOpen] = useState(false);
+    const [openerGone, setOpenerGone] = useState(false);
+    return (
+      <>
+        <main id="main-content" tabIndex={-1}>
+          <button type="button">Before</button>
+          {!openerGone && (
+            <button type="button" onClick={() => setOpen(true)}>
+              Open dialog
+            </button>
+          )}
+          <button type="button">After</button>
+        </main>
+        <ConfirmDialog
+          open={open}
+          title="Cancel this trip?"
+          confirmLabel="Yes"
+          cancelLabel="Keep"
+          onConfirm={() => {
+            if (removeOpenerOnConfirm) setOpenerGone(true);
+            setOpen(false);
+          }}
+          onCancel={() => setOpen(false)}
+        >
+          {body}
+        </ConfirmDialog>
+      </>
+    );
+  }
+  const openWithKeyboard = async () => {
+    screen.getByRole('button', { name: 'Open dialog' }).focus();
+    await userEvent.keyboard('{Enter}');
+    return screen.getByRole('alertdialog', { name: 'Cancel this trip?' });
+  };
+
+  it('starts on the safe button, and Tab / Shift+Tab never leave the dialog', async () => {
+    wrap(<Page />);
+    await openWithKeyboard();
+    const keep = screen.getByRole('button', { name: 'Keep' });
+    const yes = screen.getByRole('button', { name: 'Yes' });
+    expect(keep).toHaveFocus();
+    await userEvent.tab();
+    expect(yes).toHaveFocus();
+    await userEvent.tab(); // last -> first, not "After"
+    expect(keep).toHaveFocus();
+    await userEvent.tab({ shift: true }); // first -> last, not "Before"
+    expect(yes).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(keep).toHaveFocus();
+  });
+
+  it('includes controls inside the message in the cycle', async () => {
+    wrap(<Page body={<a href="#details">Details</a>} />);
+    await openWithKeyboard();
+    const details = screen.getByRole('link', { name: 'Details' });
+    await userEvent.tab({ shift: true }); // from Keep back to the link in the message
+    expect(details).toHaveFocus();
+    await userEvent.tab({ shift: true }); // first -> last
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveFocus();
+    await userEvent.tab(); // last -> first
+    expect(details).toHaveFocus();
+  });
+
+  it('gives focus back to the button that opened it, after Escape or the cancel button', async () => {
+    wrap(<Page />);
+    const opener = screen.getByRole('button', { name: 'Open dialog' });
+    await openWithKeyboard();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+
+    await openWithKeyboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(opener).toHaveFocus();
+  });
+
+  it('moves focus to the main content when the opener is gone after confirming', async () => {
+    wrap(<Page removeOpenerOnConfirm />);
+    await openWithKeyboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(screen.queryByRole('button', { name: 'Open dialog' })).not.toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
 });
 
 describe('StatusBadge', () => {

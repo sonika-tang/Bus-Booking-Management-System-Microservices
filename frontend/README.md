@@ -4,7 +4,7 @@ React + Vite web app for passengers and the admin. It talks to the services **on
 
 | | |
 |---|---|
-| **Issues** | #15 app shell, #16 login and registration, #18 checkout and KHQR, #19 booking history |
+| **Issues** | #15 app shell, #16 login and registration, #17 trip search and seats, #18 checkout and KHQR, #19 booking history, #21 admin pages |
 | **Stack** | React 19, React Router 8, Vite 8, Vitest + Testing Library, MSW (mock API) |
 | **Language** | English only. UI text is written directly in the components (no translation files or language switcher) |
 
@@ -49,7 +49,7 @@ src/
 │   ├── trips/      #17  trip search (URL-driven), results, seat map and seat summary
 │   ├── checkout/   #18  review, KHQR payment, polling, confirmation
 │   ├── bookings/   #19  list, details, cancellation
-│   └── admin/      #21  placeholders only
+│   └── admin/      #21  dashboard, buses, routes, trips (create, cancel), bookings per trip
 ├── mocks/        mock backend (MSW) following docs/api-contract
 └── utils/, hooks/, styles/
 ```

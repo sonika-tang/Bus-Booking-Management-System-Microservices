@@ -126,6 +126,26 @@ describe('cancellation', () => {
     server.events.removeAllListeners();
   });
 
+  it('can be used from the keyboard: focus stays in the dialog and returns to the Cancel button', async () => {
+    signInAs('passenger');
+    renderApp(paths.booking(MOCK_BOOKING_IDS.confirmed));
+    const opener = await screen.findByRole('button', { name: 'Cancel booking' });
+    opener.focus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = screen.getByRole('alertdialog', { name: 'Cancel this booking?' });
+    expect(within(dialog).getByRole('button', { name: 'Keep booking' })).toHaveFocus();
+    await userEvent.tab();
+    expect(within(dialog).getByRole('button', { name: 'Yes, cancel booking' })).toHaveFocus();
+    await userEvent.tab(); // wraps instead of leaving the dialog
+    expect(within(dialog).getByRole('button', { name: 'Keep booking' })).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Yes, cancel booking' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(mockDb().bookings.find((item) => item.bookingId === MOCK_BOOKING_IDS.confirmed).status).toBe('CONFIRMED');
+  });
+
   it("shows the API's reason when cancelling is not allowed", async () => {
     signInAs('passenger');
     renderApp(paths.booking(MOCK_BOOKING_IDS.confirmedSoon)); // departs in 90 minutes

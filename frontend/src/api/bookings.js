@@ -27,3 +27,8 @@ export function getBooking(bookingId) {
 export function cancelBooking(bookingId) {
   return api.patch(`/api/bookings/${id(bookingId)}/cancel`);
 }
+
+/** GET /api/bookings/trips/:tripId (ADMIN) -> every Booking on the trip, any status, newest first */
+export function listTripBookings(tripId) {
+  return api.get(`/api/bookings/trips/${id(tripId)}`);
+}

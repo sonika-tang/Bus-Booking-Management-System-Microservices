@@ -1,0 +1,18 @@
+AS-09 and AS-12 on the VM (http://34.87.124.138), 2026-12-10, real Bakong payment
+Test passenger: new account "AS12 Test". Trip Phnom Penh -> Siem Reap, departs 2026-12-11T13:00:00.000Z (more than 2 hours away)
+
+1. Book seat [15] -> BK-M7HKHQ PENDING_PAYMENT, 100 KHR
+2. Create payment -> PENDING, provider BAKONG, 100 KHR, payment PAY-74G9EAAJ
+3. Paid the KHQR in a banking app (paidAt 2026-12-10T01:23:16.000Z)
+
+AS-09
+check 1 -> HTTP 200 {"status": "PAID", "bookingStatus": "CONFIRMED", "paidAt": "2026-12-10T01:23:16.000Z", "bookingNotified": true}
+check 2 -> HTTP 200 {"status": "PAID", "bookingStatus": "CONFIRMED", "paidAt": "2026-12-10T01:23:16.000Z", "bookingNotified": true}
+second check changed nothing: True
+booking BK-M7HKHQ -> CONFIRMED at 2026-12-10T01:23:37.192Z
+
+AS-12
+seat 15 unavailable before cancel: True
+PATCH /api/bookings/{id}/cancel -> HTTP 200 status CANCELLED, cancelledAt 2026-12-10T01:23:44.942Z
+seat 15 available again after cancel: True
+payment after cancel: PAID (no refund claimed)
